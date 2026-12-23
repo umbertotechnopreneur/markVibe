@@ -1,12 +1,36 @@
 # Document export and native hosts
 
-Current-page HTML/PDF export is implemented in browsers and the Windows WPF/WebView2 host.
+The WinUI 3 desktop app exports the current document as HTML or PDF.
 
 ## Changes to the current file
 
+```mermaid
+flowchart TB
+    accTitle: External changes to an open Markdown file
+    accDescr: A watcher detects a new revision. The user decides whether to reload. The displayed copy survives a declined or invalid reload.
+    EDITOR["Another program saves the open file"]
+    WATCH["Detect a new disk revision"]
+    ASK{"Reload the open document?"}
+    READ["Read and validate the changed file"]
+    VALID{"Can the new revision be opened?"}
+    KEEP["Keep the displayed document"]
+    SHOW["Display new revision<br/>Restore reading position where possible"]
+    EDITOR --> WATCH --> ASK
+    ASK -->|"No"| KEEP
+    ASK -->|"Yes"| READ --> VALID
+    VALID -->|"Read failed"| KEEP
+    VALID -->|"Valid Markdown source"| SHOW
+
+    classDef input fill:#ece8f7,stroke:#69518f,color:#302347
+    classDef model fill:#dcf0e9,stroke:#20766a,color:#143e38
+    classDef ui fill:#e6effb,stroke:#315a92,color:#18334f
+    class EDITOR input
+    class WATCH,READ,VALID model
+    class ASK,KEEP,SHOW ui
+```
+
 The Windows host watches the opened Markdown file, including editor saves that
-replace it atomically. A connected browser folder is checked periodically using
-its existing read permission. Imported files and ZIPs remain snapshots.
+replace it atomically.
 
 If the content changes, MarkVibe asks whether to reload it. **No** keeps the
 displayed content; another notification needs a new disk revision. **Yes** reads
@@ -17,20 +41,15 @@ Missing, locked, oversized or invalid files leave the displayed copy intact.
 
 Notifications wait for active operations and confirmations, follow only the
 current document and stop on navigation or shutdown. This feature does not write
-the source file or request a new browser folder permission.
+the source file.
 
 ## Export the current page
 
-Choose **Settings → Export current page** in Read, Source, Split or Map.
+Choose **Export** in the native document toolbar.
 Both formats include the title/path, reading styles, highlighted code, supported
 local images and sanitized Mermaid on a light background.
 Only the current document is included. Same-document anchors and safe external links
 remain usable; links to neighboring Markdown pages are marked unavailable.
-
-Browser HTML downloads a standalone UTF-8 file with inline CSS and embedded assets.
-It works offline without scripts or the app runtime. Browser PDF opens a clean,
-script-free print document; choose Save as PDF in the browser/OS dialog. Browser
-code cannot establish whether that dialog saved or cancelled.
 
 Windows uses an OS save dialog for either format. PDF is generated directly with
 `PrintToPdfStreamAsync` in a separate WebView2 with page scripts/web messaging
@@ -45,9 +64,10 @@ aggregate and 32 MiB final UTF-8 HTML. No document upload is used.
 
 ## Run Windows
 
-Build the solution after bundling; `scripts/stage-windows-assets.mjs` materializes
-the Browser runtime manifest under the host's `bin/.../app/`, including OpenSilver,
-WASM and client assets. It requires neither an HTTP server nor MAUI.
+Build the desktop project with the dependencies prepared as described in the
+[build guide](visual-studio.md). It stages its local reader, Mermaid and Monaco
+assets under the executable's `app/` directory. The WinUI 3 desktop app is built
+from the maintained native source.
 
 ```powershell
 dotnet run --project src/MarkVibe.Windows --no-build -c Release
@@ -60,30 +80,26 @@ Native access excludes UNC roots, reparse points, junctions, alternate streams a
 reserved Windows filenames. The host exposes specific typed operations rather than
 unrestricted filesystem or shell access.
 
-Settings live in the persistent WebView2 profile; the native session records the
-selected root and document/anchor/position under `%LOCALAPPDATA%\MarkVibe\Windows`.
-It automatically reopens on restart. Disabling remembering clears the saved session;
-`--open` overrides it. Document map positions, colors, icons and atlas settings
-are saved separately in `.markvibe-map.json`; see [map layout](map-layout.md).
-Markdown files remain unchanged. Ink and sticky-note sidecars are not used.
+Windows preferences and reader layout live in `desktop-settings.json` under
+`%LOCALAPPDATA%\MarkVibe\Windows`. The native session in the same profile records
+the last root, document, anchor and position. **Reopen the last document** allows
+the app to restore it on restart. `--open` selects a different starting file.
+Document map positions, colors, icons and atlas settings live in the workspace's
+`.markvibe-map.json`. See [map layout](map-layout.md).
 
-Source builds need the .NET 10 desktop runtime and Microsoft Edge WebView2 Runtime.
-The MSIX and portable distributions include .NET; WebView2 Runtime remains required.
-Portable profiles live in a sibling `data/` directory. See [distribution and installation](windows-packaging.md).
+Source builds use .NET 10 and the Windows App SDK. Desktop packages require the separately installed .NET Runtime 10.0 and include
+Windows App SDK application libraries and use the installed Microsoft Edge WebView2 Runtime. Portable profiles
+live in a sibling `data/` directory. See [distribution and installation](windows-packaging.md).
 
 ## Other platforms
 
 | Platform | Current route |
 | --- | --- |
-| Windows | WPF/WebView2 wrapper |
-| macOS, Android, iOS | Possible [OpenSilver MAUI Hybrid launcher](https://doc.opensilver.net/documentation/general/maui-hybrid-launcher.html); no wrapper implemented |
-| Linux | Possible [OpenSilver Photino launcher](https://doc.opensilver.net/documentation/general/photino-launcher.html); no wrapper implemented |
-| Browsers | Existing WebAssembly project; browser permissions and printing apply |
+| Windows 11 | Native WinUI 3 application, Win2D map and WebView2 document rendering |
+| Other platforms | No maintained frontend; contributions require a platform maintainer |
 
-Greater filesystem access comes from the explicitly implemented native service,
-not automatically from embedding a web page. The bridge checks sender URL, version
-and per-launch capability, blocks external page resources and opens user-initiated
-external links in the system browser. Follow Microsoft's
+The native workspace provider handles filesystem access. The renderer bridge
+checks sender URL, version and per-launch capability, blocks external page resources
+and opens user-initiated external links in the system browser. Follow Microsoft's
 [WebView2 security guidance](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/security)
 and [printing documentation](https://learn.microsoft.com/en-us/microsoft-edge/webview2/how-to/print).
-

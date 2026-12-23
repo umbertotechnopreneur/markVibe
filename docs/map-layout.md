@@ -10,12 +10,16 @@ the root contains `schemaVersion`, `nodes` and optionally `atlas`, with no annot
 Versions 1–3 and unknown fields are rejected without rewriting their original
 files. There is no migration layer for these unreleased formats.
 
-The map uses a pure black canvas in both application themes, with dark tinted
-cards and illuminated connections. Each card has a nearly black base and two
-subtle static radial gradients; the icon and title share one row. The selected card uses the application accent
-for its border and an elevation-16 shadow with 48-pixel blur. Card appearance
-colors remain independent of the selection accent. Annotation editing and its
-note/ink schemas are retired. Their files are not imported or deleted.
+The native canvas, cards and controls follow the application's light or dark
+appearance. Settings offers ten paired color presets and a separate graph font.
+The active preset supplies the canvas, directional links and selection accent.
+Document and folder colors are retained when changing presets. The
+map toolbar shows search, fit and the inspector toggle beside **Arrange** and
+**Map options**. **Arrange** opens a compact menu with Star, Circle, Grid, Tree
+and Folders. Folders shows a check while grouping is active. Filters, saved
+views, recent pages and editing actions are in **Map options**.
+Enable **Acrylic map surfaces** in Settings to tint and blur the background where
+Windows supports transparency. Theme-matched solid surfaces provide the fallback.
 
 Drag a card to arrange the graph. Connections follow the card while dragging;
 releasing it commits the position. Hover gently enlarges a card; one click selects
@@ -24,12 +28,28 @@ Keyboard users select with Space and open with Enter. Drag the background
 to pan, scroll the mouse wheel to zoom in or out around the pointer, and choose
 **Fit** to frame the graph. Ctrl is not required. Zoom is held steady during an
 active drag so its logical coordinates remain consistent.
+With Windows animations enabled, a wheel detent starts moving the map immediately
+and reaches its requested zoom over 60 ms. Successive detents adjust the same
+destination. Fine wheel deltas and reduced-motion settings apply zoom directly.
 Negative positions are supported. **Alt+arrow** moves a focused card by 20 logical
 pixels; add Shift for 100 pixels. Escape cancels an unfinished drag.
+
+On Windows, Tab moves between native controls, including the graph and the
+selected card's **Read here** button at detail zoom. With the graph focused, **Page Up/Down**
+cycles through cards. Add Shift to move through the focused card's links or Ctrl
+to move through folder islands. **R** focuses the resize grip and **M** focuses
+the minimap. **Home** fits the graph.
 
 Hover a connection to illuminate its curve and both endpoint cards. Its invisible
 hit area stays 14 screen pixels wide while zooming. Connection endpoints follow
 card magnification, movement and resizing.
+
+New desktop cards use portrait A4 proportions (210 × 297 logical pixels).
+The header shows the filename, title and a short extract from the document.
+An unresized document appears as a portrait A4 sheet, 210 by 297 logical pixels.
+Its running header identifies the file. The title and first text paragraph are
+followed by section headings or linked filenames when the sheet has room.
+Selection magnifies the sheet uniformly. Saved custom dimensions take precedence.
 
 Use the bottom-right grip to resize a desktop card. A focused grip accepts arrow
 keys in 10-pixel steps, or Shift for 40 pixels; Escape cancels the preview. Width
@@ -58,16 +78,20 @@ from this menu. Catalog entries, retained drafts, map membership and AI collecti
 membership are refreshed after a completed operation. These new actions have been
 compiled but their functional acceptance is reserved for the owner's manual tests.
 
-The toolbar sits inside the black canvas, with search on the same row and a
-localized **Type to search…** watermark. Captions compact before actions scroll
-horizontally on narrow windows; search stays visible. The application view
-selectors above it use rounded tabs with distinct selected and keyboard-focus states.
+The map toolbar wraps within the themed canvas. Search stays visible in the
+compact document list. **Fit** is available on the canvas. The native shell
+keeps Read, Source, Split and Map in a single selector that moves below the file
+commands when the window is narrow.
+
+Opening a document loads its own text first. Other document titles and link
+metadata are indexed on demand for the visible Pages list or map. The graph
+updates incrementally as those results arrive.
 
 The first map opens in **Tree** when no saved layout exists. A valid saved layout
 always keeps its card positions, sizes, colors and icons. Reset returns to the
 initial Tree arrangement; no existing layout is silently rearranged.
 
-Incoming and outgoing links appear in separate dark sections with direction
+Incoming and outgoing links appear in separate themed sections with direction
 arrows, unique-target counts, document icons, readable titles and secondary paths.
 Rows retain document navigation and the local file context menu.
 
@@ -130,23 +154,34 @@ workflow.
 
 Cards fade in progressively from the layout center when opening or arranging the
 map. The stagger is capped at one second for the last card, followed by its short
-fade. Reduced-motion preferences disable entry effects. Narrow or coarse-pointer
+fade. The Windows canvas also interpolates existing cards, connections, folder
+frames and the minimap between arrangements. Reduced-motion preferences disable
+these transitions and entry effects. Narrow or coarse-pointer
 devices retain a scrollable card list and normal scrolling instead of wheel zoom.
 
 ## Persistence
 
 ### Document atlas
 
-The floating map chrome leaves the black canvas continuous behind its controls.
+The full-width toolbar sits above the canvas. Its directional legend appears
+on the canvas below the commands when the relation lens is active. The default MarkVibe
+palette uses warm paper and sage in light mode and charcoal and olive in dark mode.
 The camera reserves space beneath the toolbar when fitting the graph. Narrow
-devices retain a normal card list; document preview can be opened as an overlay.
+devices retain a normal card list and can show the inspector as an overlay.
+The reading panel opens below its row in the compact Windows list when the row
+is available.
 
-Zoom progressively changes card content without editing coordinates: below 40%
-cards show their identifying header, at 40–72% their preview remains, and normal
-detail includes the path and optional advanced statistics. At 105% or more, the
-selected card can show up to three source headings. In the distant overview,
-up to twelve non-overlapping screen-sized labels identify islands and important
-documents; activating a document label selects and centers it through C#.
+Below 40% zoom, documents appear as points. In a dense graph only selected,
+focused, picked or route documents can display a label. At reading zoom each
+document shows its icon, title and excerpt. The selected document can also show
+its path, up to three section headings at 105% or more, or advanced statistics.
+While the wheel moves through a dense graph, card outlines and titles identify
+the visible documents. Titles use a fixed screen size wherever a card has room
+for the label. During wheel zoom, or while dragging the camera at reading zoom,
+background links follow their Béziers using short straight segments with a
+tolerance of 0.75 logical pixels. Highlighted links keep their full curves.
+The full card contents and curves return when the camera comes to rest.
+Changing zoom preserves the saved positions and sizes.
 
 **Folders** retains the existing full-catalog arrangement and adds deterministic
 island colors without replacing custom card colors. Each island has a count and
@@ -155,13 +190,16 @@ coordinates and redirects existing external connections to the island boundary;
 internal connections disappear until expansion. Island counts and frames use the
 complete catalog/layout, even when not all cards fit the 120-card projection.
 
-The exploration follow-up keeps the canvas opaque and card coordinates stable.
-Resting cards use restrained surfaces and one-line excerpts; hover/selection
-reveals more content, with advanced statistics restricted to the active card.
+Each document has a slim outline, a subtle internal gradient and slightly rounded corners. A one- or two-line
+title sets the starting position of the excerpt. Hovering or selecting a document
+reveals additional detail. Advanced statistics appear on the active document.
 
 Selecting a document sends one short impulse along up to 24 adjacent links, from
-source to target. Cyan dashed links enter the focal page; violet solid links
-leave it. The relation lens uses hover/keyboard focus and rests on the selection.
+source to target. Curves attach to the side facing the other document. Reciprocal
+links follow separate paths, each with its own destination arrow. With the relation
+lens on, incoming links use a dashed stroke and outgoing links use a solid stroke
+in the current preset's colors. The lens follows hover or keyboard focus and
+rests on the selection.
 The link button toggles emphasis. Effects finish after about one second, respect
 reduced motion, and cancel when the session is suspended or the page is hidden.
 They introduce no blur, SVG filters or continuous animation loop.
@@ -193,10 +231,14 @@ projection priority are calculated in C# over the complete catalog. Changing a
 lens can change which documents fit the existing display limit; it never moves
 their saved coordinates. Search expands a collapsed target folder before centering.
 
-The document inspector shows the catalog introduction, up to twelve headings,
-bordered icon actions and incoming/outgoing link sections. Both link sections
+Open **Document preview** to see the introduction, reading actions and link counts
+for the selected card. Expand **Outline** for up to twelve headings, **Route**
+for path finding, or **More actions** for document commands. Both link sections
 start collapsed and retain their expansion during inspector refreshes in the
-current session. The distance selector has room for its localized captions and
+current session. In Windows, they use the entire indexed catalog and expose
+more rows in batches, independent of the canvas limit. Unavailable local
+targets remain visible, and separate links to the same page retain their anchors.
+The distance selector has room for its localized captions and
 shares its font size with the view-name input.
 
 A single card click selects its preview. A second nearby click on the same
@@ -206,17 +248,27 @@ handles changed targets. Completed drags, resizing, context menus and suspended
 or replacement sessions clear the pending click. Enter remains an explicit open
 action; Space selects. Compact document labels share this activation path.
 
+Choose **Read here** on the selected card or in its inspector to read Markdown
+inside the map. Following a document link replaces the open preview and scrolls
+to the linked section. **Back** returns to the previous passage and map position.
+From the first preview, **Back** returns to the original map. **Close** or Escape
+returns directly to that map. **Open document** continues in the full reader.
+Alt+Left uses the preview history while focus is inside the reading panel.
+Images and diagrams in the preview load when you choose to show them.
+
 Choose **Set route start**, then
 select another document and choose **Find route to this document**. C# finds the
 shortest route using incoming and outgoing connections and opens collapsed folders
 on that route. Gold paths retain each original link's arrow direction. Unconnected
 documents and routes exceeding the display limit have explicit messages; no
 connection is inferred from text similarity. The inspector also lists route steps.
+When indexing is incomplete, route results describe the known links in the indexed documents.
 
 Hovering or focusing a connection displays its directed endpoints, source line
 and a bounded source excerpt. Excerpts are plain text from the parsed source,
 retained for up to 64 distinct link lines per document. Enter on a focused
-connection opens its target. This does not send content to an AI provider.
+connection opens its target section in the map preview. Clicking the connection
+does the same.
 
 The minimap represents the visible map projection and islands, with a camera
 rectangle updated during pan/zoom. Click or drag to navigate; arrow keys pan and
@@ -233,16 +285,36 @@ and use the same dirty/save/download/revision-conflict flow as card edits.
 while preserving named viewpoints. Reduced motion disables entry, geometry and
 camera transitions.
 
-- **Windows local folders:** card moves and appearance changes autosave through
-  contained, revision-checked atomic writes in `MarkVibe.Native`.
-- **Connected browser folders:** folders still open with read access. Choose
-  **Save layout** once to grant write access from that explicit click. Subsequent
-  changes autosave while that permission remains granted. Reopening queries
-  permission without requesting it during startup.
-- **Imported folders, selected files, ZIPs and the sample workspace:** changes stay
-  in memory until **Download layout** exports a copy. Keep it in the top-level
-  folder and include it when reopening or importing. Windows uses its save dialog
-  for this export.
+```mermaid
+flowchart TB
+    accTitle: Map layout save and conflict recovery
+    accDescr: Accepted edits become pending. Eligible workspaces try to save the checked revision. Conflicts preserve the file and allow downloading a separate copy.
+    EDIT["Accept a map edit<br/>Card move, appearance or viewpoint"]
+    PENDING["Managed layout has pending changes"]
+    ACCESS{"Can write the workspace sidecar?"}
+    COMPARE{"Does the saved revision still match?"}
+    SAVED["Write sidecar atomically<br/>Accept the new revision"]
+    CONFLICT["Preserve the existing file<br/>Keep edits pending"]
+    COPY["Download layout<br/>Export a separate copy"]
+    RELOAD["Discard changes<br/>Reload the workspace copy"]
+    EDIT --> PENDING --> ACCESS
+    ACCESS -->|"Yes"| COMPARE
+    ACCESS -->|"No"| COPY
+    COMPARE -->|"Yes"| SAVED
+    COMPARE -->|"No"| CONFLICT
+    CONFLICT -->|"Keep the edited layout"| COPY
+    CONFLICT -->|"Use the layout on disk"| RELOAD
+
+    classDef managed fill:#dcf0e9,stroke:#20766a,color:#143e38
+    classDef storage fill:#ece8f7,stroke:#69518f,color:#302347
+    classDef notice fill:#fff0d8,stroke:#9b6218,color:#51330e
+    class EDIT,PENDING,ACCESS,COMPARE managed
+    class SAVED,COPY,RELOAD storage
+    class CONFLICT notice
+```
+
+Card moves and appearance changes autosave through contained, revision-checked
+atomic writes in `MarkVibe.Native`.
 
 The managed state serializes edits and the pointer adapter keeps unacknowledged
 previews until C# accepts them. Navigation waits for pending edits. Unsaved changes
@@ -260,13 +332,14 @@ copy of your changes, then use **Discard changes** to reload the folder's layout
 Downloads for writable folders are backups and do not mark a failed autosave as
 successful.
 
-Revision checks detect external changes optimistically; neither provider implements
-cross-process compare-and-swap. Browser downloads report that the download started,
-not that the user completed the save dialog.
+Revision checks detect external changes optimistically; native writes do not
+implement cross-process compare-and-swap. A completed native save is reported
+only after the destination commit.
 
 ## Inspector sizing
 
 The document inspector uses a splitter whenever the canvas and preview fit side
 by side. Its preferred width (220–600 px, initially 290 px) is saved in
-`markvibe.layout` and restored on restart. Window resizing constrains the visible
+the desktop layout model and restored on
+restart. Window resizing constrains the visible
 width without overwriting that preference. Narrow windows use the preview overlay.

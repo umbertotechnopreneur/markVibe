@@ -17,21 +17,22 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
-using System.Windows;
 using MarkVibe.Core;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
 using Microsoft.Win32;
 using static MarkVibe.Core.UiStrings;
 
 namespace MarkVibe.Windows;
 
 /// <summary>Offers installed users Windows-controlled Markdown defaults once per installation identity.</summary>
-internal static class MarkdownFileAssociations
+internal sealed class MarkdownFileAssociations(DesktopOptions options, DesktopDialogService dialogs)
 {
     /// <summary>Identifies the installed handler and the Windows query used to recognize it.</summary>
     private sealed record Registration(string SettingsUri, string DefaultIdentifier, uint AssociationString);
 
     /// <summary>Reads effective per-extension defaults without changing Windows or the remembered offer.</summary>
-    internal static FileAssociationStatus GetStatus(DesktopOptions options)
+    internal FileAssociationStatus GetStatus()
     {
         if (options.SmokeTest || File.Exists(Path.Combine(AppContext.BaseDirectory, "portable.flag")))
         {
@@ -45,7 +46,7 @@ internal static class MarkdownFileAssociations
     }
 
     /// <summary>Opens Windows setup on an explicit Settings action, independently of the one-time offer.</summary>
-    internal static void OpenSettings(DesktopOptions options)
+    internal void OpenSettings()
     {
         if (options.SmokeTest || File.Exists(Path.Combine(AppContext.BaseDirectory, "portable.flag")))
         {
@@ -85,14 +86,14 @@ internal static class MarkdownFileAssociations
     }
 
     /// <summary>Asks once, defaults to No, and opens Windows Settings only after an explicit Yes.</summary>
-    internal static void Offer(DesktopOptions options, Window? owner = null)
+    internal async Task OfferAsync(XamlRoot root, CancellationToken token = default)
     {
         if (options.SmokeTest || File.Exists(Path.Combine(AppContext.BaseDirectory, "portable.flag")))
         {
             return;
         }
 
-        if (owner == null)
+        if (options.ConfigureFileAssociations)
         {
             UiStrings.SetLanguage("system", CultureInfo.CurrentUICulture.Name);
         }
@@ -124,19 +125,19 @@ internal static class MarkdownFileAssociations
             SHChangeNotify(associationChanged, 0, IntPtr.Zero, IntPtr.Zero);
 
             var message = T("Would you like to use MarkVibe to open Markdown files (.md and .markdown)? Choose Yes to open Windows Settings, then select MarkVibe for these file types.");
-            var choice = owner == null
-                ? MessageBox.Show(
-                    message, "MarkVibe", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No)
-                : MessageBox.Show(
-                    owner, message, "MarkVibe", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
-
-            if (choice == MessageBoxResult.Yes)
+            var request = new DesktopDialogRequest(DesktopDialogKind.FileAssociations, "MarkVibe", message,
+                T("Yes"), CloseAction: T("No"));
+            await dialogs.ShowAsync(request, async lifetime =>
             {
-                Process.Start(new ProcessStartInfo(settingsUri) { UseShellExecute = true });
-            }
-
-            // This records that the offer was answered, not that Windows changed its defaults.
-            marker.WriteByte(1);
+                var decision = await WindowsDialogs.ShowChoiceContentAsync(root, request, lifetime);
+                lifetime.ThrowIfCancellationRequested();
+                if (decision == ContentDialogResult.Primary)
+                {
+                    Process.Start(new ProcessStartInfo(settingsUri) { UseShellExecute = true });
+                }
+                // Mark an answered offer only after its dialog actually occupied the window.
+                marker.WriteByte(1);
+            }, token);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or
             System.Security.SecurityException or Win32Exception or InvalidOperationException)
@@ -144,9 +145,9 @@ internal static class MarkdownFileAssociations
             DesktopLog.Error("fileAssociations.offerFailed", error);
             if (options.ConfigureFileAssociations)
             {
-                MessageBox.Show(
-                    T("Default-app setup could not be opened. Open Windows Settings > Apps > Default apps and select MarkVibe."),
-                    "MarkVibe", MessageBoxButton.OK, MessageBoxImage.Information);
+                var request = new DesktopDialogRequest(DesktopDialogKind.FileAssociations, "MarkVibe",
+                    T("Default-app setup could not be opened. Open Windows Settings > Apps > Default apps and select MarkVibe."));
+                await WindowsDialogs.ShowChoiceAsync(dialogs, root, request, token);
             }
         }
     }

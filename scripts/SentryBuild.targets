@@ -1,0 +1,11 @@
+<Project>
+  <!-- The value is read inside the generator, never passed on the command line. -->
+  <!-- WinUI's markup compiler needs the generated type before its temporary assembly is compiled. -->
+  <Target Name="GenerateSentryBuildConfiguration" BeforeTargets="PrepareForBuild;CoreCompile">
+    <MakeDir Directories="$(IntermediateOutputPath)" />
+    <Exec WorkingDirectory="$(MSBuildProjectDirectory)" Command="pwsh -NoProfile -File &quot;$(MSBuildThisFileDirectory)Generate-SentryBuildConfig.ps1&quot; -CredentialTarget &quot;$(SentryCredentialTarget)&quot; -EnvironmentName &quot;$(SentryDsnEnvironment)&quot; -OutputFile &quot;$(IntermediateOutputPath)SentryBuildConfiguration.g.cs&quot;" />
+    <ItemGroup>
+      <Compile Include="$(IntermediateOutputPath)SentryBuildConfiguration.g.cs" />
+    </ItemGroup>
+  </Target>
+</Project>

@@ -18,10 +18,41 @@
  *
  * VBWR E */
 using MarkVibe.Core;
+using MarkVibe.Windows;
 using System.Text;
 
 var checks = new (string Name, Func<Task> Run)[]
 {
+    ("shell, graph and Markdown typography persist independently with safe defaults", () =>
+    {
+        var typography = new Preferences(UiFont: "Consolas", DocumentFont: "Courier New").Validated();
+        Equal("system", typography.GraphFont);
+        Equal("system", typography.GraphPalette);
+        Equal("none", new Preferences().Paper);
+        Equal("none", Wire.Decode<Preferences>(Wire.Encode(typography)).Validated().Paper);
+        var plainFolder = Wire.Decode<ReaderAppearance>(Wire.Encode(ReaderAppearance.From(typography)));
+        Equal("none", plainFolder.ApplyTo(typography with { Paper = "antique" }).Paper);
+
+        var selected = typography with { GraphFont = "cascadia mono", GraphPalette = "EMBER" };
+        var saved = Wire.Decode<Preferences>(Wire.Encode(selected)).Validated();
+        Equal("Consolas", saved.UiFont);
+        Equal("Courier New", saved.DocumentFont);
+        Equal("Cascadia Mono", saved.GraphFont);
+        Equal("ember", saved.GraphPalette);
+
+        var folder = ReaderAppearance.From(saved with { DocumentFont = "Lucida Console", Paper = "cotton" }).ApplyTo(saved);
+        Equal("Lucida Console", folder.DocumentFont);
+        Equal("cotton", Wire.Decode<Preferences>(Wire.Encode(folder)).Validated().Paper);
+        Equal(ReaderPaper.Default, (folder with { Paper = "../outside" }).Validated().Paper);
+        Equal(saved.UiFont, folder.UiFont);
+        Equal(saved.GraphFont, folder.GraphFont);
+        Equal(saved.GraphPalette, folder.GraphPalette);
+
+        var invalid = (saved with { GraphFont = "missing-family", GraphPalette = "missing-palette" }).Validated();
+        Equal("system", invalid.GraphFont);
+        Equal("system", invalid.GraphPalette);
+        return Task.CompletedTask;
+    }),
     ("catalog snapshots remain sorted, read-only and stable across later revisions", async () =>
     {
         var documents = new Dictionary<string, string> { ["z.md"] = "# Last", ["a.md"] = "# First" };
@@ -43,6 +74,58 @@ var checks = new (string Name, Func<Task> Run)[]
         Equal(1, catalog.Cards.Count);
         Equal(2, indexed.Count);
         Equal("First", indexed[0].Title);
+    }),
+    ("repeated links do not hide later sections and partial indexes qualify route results", async () =>
+    {
+        var repeated = string.Join("\n", Enumerable.Repeat("[B](b.md#first)", 100));
+        await using var workspace = new MemoryWorkspace(new()
+        {
+            ["a.md"] = repeated + "\n[B again](b.md#second)\n[C](c.md)",
+            ["b.md"] = "# First\n\n# Second",
+            ["c.md"] = "[B](b.md)"
+        });
+        var catalog = new DocumentCatalog(new());
+        catalog.Seed(await workspace.EnumerateAsync(default));
+        var unknown = catalog.Map("a.md", false, "a.md", "b.md");
+        Equal("No route found in the indexed documents", unknown.RouteMessage);
+
+        await catalog.OpenAsync(workspace, "a.md", default);
+        var partial = catalog.Map("a.md", false, "a.md", "b.md");
+        Equal("Known route in the indexed documents: {0} links", partial.RouteMessage);
+        Equal(3, partial.TotalOutgoingTargets);
+        Equal(3, partial.Outgoing.Count);
+        Equal("second", partial.Outgoing[1].Anchor);
+        Equal("c.md", partial.Outgoing[2].Path);
+
+        await catalog.IndexAsync(workspace, (_, _) => { }, default);
+        var complete = catalog.Map("b.md", false, "a.md", "b.md");
+        Equal("Shortest route: {0} links", complete.RouteMessage);
+        Equal(2, complete.TotalIncomingDocuments);
+    }),
+    ("document relations include indexed pages beyond the visible map limit", async () =>
+    {
+        const int relatedCount = 128;
+        var documents = Enumerable.Range(0, relatedCount).ToDictionary(index => $"page-{index:D3}.md", _ => "# Section\n\n[Back](hub.md)");
+        var links = string.Join("\n", documents.Keys.Select(path => $"[Page]({path}#section)"));
+        documents.Add("hub.md", links + "\n[Duplicate](page-000.md#section)\n[Other anchor](page-000.md#other)\n[Unavailable](missing.md)");
+        await using var workspace = new MemoryWorkspace(documents);
+        var catalog = new DocumentCatalog(new());
+        catalog.Seed(await workspace.EnumerateAsync(default));
+        await catalog.IndexAsync(workspace, (_, _) => { }, default);
+
+        var visible = catalog.Map("hub.md", neighborhood: false);
+        True(visible.Nodes.Count < documents.Count);
+        True(visible.Incoming.Count < relatedCount);
+        True(visible.Outgoing.Count < relatedCount);
+
+        var relations = catalog.DocumentRelations("hub.md");
+        Equal(relatedCount, relations.Incoming.Count);
+        Equal(relatedCount + 2, relations.Outgoing.Count);
+        True(relations.Incoming.Any(card => card.Path == "page-127.md"));
+        True(relations.Outgoing.Any(link => link.Path == "page-127.md" && link.Anchor == "section"));
+        True(relations.Outgoing.Any(link => link.Path == "page-000.md" && link.Anchor == "other"));
+        True(relations.Outgoing.Any(link => link.Path == "missing.md"));
+        Equal(0, catalog.DocumentRelations("missing.md").Outgoing.Count);
     }),
     ("unchanged indexing reuses metadata while external changes invalidate graph and cached source", async () =>
     {
@@ -141,6 +224,18 @@ var checks = new (string Name, Func<Task> Run)[]
         Equal(LinkKind.External, WorkspacePath.Resolve("README.md", "https://example.com/docs").Kind);
         Equal(LinkKind.External, WorkspacePath.Resolve("README.md", "mailto:reader@example.com").Kind);
     })),
+    ("map sheets show prose or retain linked targets for an index", Sync(() =>
+    {
+        var parser = new MarkdownParser();
+        var links = "[Related page](one.md)\n[Related page](two.md)";
+        var index = parser.Parse("index.md", "# Index\n\n" + links + "\n\n" + new string('x', 512));
+        Equal("", index.Introduction);
+        Equal(2, index.Links.Count);
+        var article = parser.Parse("article.md", links + "\n\nRead the **tidal** record.");
+        Equal("Read the tidal record.", article.Introduction);
+        Equal(210 * MapLayoutCodec.CardHeight, 297 * MapLayoutCodec.CardWidth);
+        True(MapLayoutCodec.RowStep > MapLayoutCodec.CardHeight);
+    })),
     ("one Markdown parse owns metadata, duplicate anchors, links and source blocks", Sync(() =>
     {
         var model = new MarkdownParser().Parse("guide/read.md", "---\ntitle: Reading notes\n---\n# Start\n\nA useful introduction to a connected reading space.\n\n## Café\n\n## Café\n\n[Setup](../setup.md#install)\n\n![Image](../assets/photo.png)\n\n<script>alert(1)</script>\n");
@@ -165,6 +260,27 @@ var checks = new (string Name, Func<Task> Run)[]
         var blocks = parser.Parse("blocks.md", repeated).Blocks;
         Equal(Limits.Blocks, blocks.Count);
         Equal(blocks[0].Id + "-2047", blocks[^1].Id);
+    })),
+    ("native outline retains full heading text, hierarchy and source targets with mixed line endings", Sync(() =>
+    {
+        const string heading = "How to compare measurement windows across all coastal field stations when observations span the early morning, late afternoon and next reporting interval";
+        var source = "# Overview\r\n\r\n### **" + heading + "**\r\r###### Deep section\n\n### Deep section";
+        var document = new MarkdownParser().Parse("outline.md", source);
+        var root = DesktopNavigation.Outline(document).Single();
+        var section = root.Children[0];
+        var nested = section.Children.Single();
+        var sibling = root.Children[1];
+
+        Equal(heading, section.Label);
+        True(section.Tooltip.Contains(heading, StringComparison.Ordinal));
+        Equal(3, section.Target!.HeadingLevel);
+        Equal(6, nested.Target!.HeadingLevel);
+        Equal(3d, section.Target.Position.SourceLine);
+        Equal(5d, nested.Target.Position.SourceLine);
+        Equal(7d, sibling.Target!.Position.SourceLine);
+        Equal("deep-section", nested.Target.HeadingId);
+        Equal("deep-section-1", sibling.Target.HeadingId);
+        True(document.Html.Contains($"data-element-id=\"{nested.Target.ElementId}\"", StringComparison.Ordinal));
     })),
     ("inline count and emitted HTML each have a document budget", Sync(() =>
     {
@@ -417,6 +533,10 @@ var checks = new (string Name, Func<Task> Run)[]
         True(!collection.Remove("0.md"));
         True(collection.Add("replacement.md"));
     })),
+    ("OpenAI diagnostic uses one bounded POST and saves a candidate only after a real reply", OpenAiProbeChecks.SuccessAsync),
+    ("OpenAI diagnostic rejects incomplete or unsafe output and maps status codes", OpenAiProbeChecks.RepliesAsync),
+    ("OpenAI diagnostic sanitizes local and network failures without retries", OpenAiProbeChecks.FailuresAsync),
+    ("OpenAI diagnostic cancellation suppresses candidate persistence", OpenAiProbeChecks.CancellationAsync),
     ("AI reference validation rejects duplicate, unsafe and oversized source before transport", Sync(() =>
     {
         var request = new MarkdownAiRequest(MarkdownAi.DefaultModel, "low", "Review this selection", "# Target", "selection");
@@ -495,7 +615,8 @@ var checks = new (string Name, Func<Task> Run)[]
         session.Reset([cards[0]]);
         Equal(MapLayoutCodec.DefaultColor, session.Value.Nodes["README.md"].Color);
         Equal(MapLayoutCodec.DefaultIcon, session.Value.Nodes["README.md"].Icon);
-        True(session.Value.Nodes["README.md"].Width == null);
+        Equal(276d, session.Value.Nodes["README.md"].Width!.Value);
+        Equal((double)MapLayoutCodec.MinimumCardHeight, session.Value.Nodes["README.md"].Height!.Value);
     }))
 };
 var failed = 0;

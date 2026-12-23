@@ -5,7 +5,7 @@ current [implementation status](docs/implementation-status.md) before changing i
 
 Keep code, comments and UI text in English. Use four spaces in C#, two in JavaScript
 and the existing XAML conventions. C# owns Markdown parsing, navigation and state;
-JavaScript owns DOM rendering, browser capabilities and sanitation. Dispose obsolete
+JavaScript owns DOM rendering, document surface interactions and sanitation. Dispose obsolete
 readers, editors, workers, image leases and callbacks. Preserve local file boundaries
 and external-change conflicts.
 
@@ -44,16 +44,13 @@ Keep private documents, credentials and temporary build output out of source con
 For coding agents, ask before each branch or worktree creation. Run tests only when
 I explicitly request them for the current task; suggest a small relevant check when
 useful. An older test approval is not continuing permission. Do not install an app,
-certificate, SDK or workload implicitly. The owner's documented local Release x64 MSIX
-delivery authorization in AGENTS.md includes closing MarkVibe, trusting its own
-development certificate, replacement installation and final launch; it does not
-authorize interactive acceptance or installation of a second distribution type.
+certificate, SDK or workload implicitly. Installation, closing MarkVibe, changing
+certificate trust and interactive acceptance each require explicit authorization.
 Build/package requests authorize their
 necessary local generation and restore steps, within the existing environment.
 
-Before each requested Release or Debug distribution build, clean repository
-`artifacts/` through `scripts/package-windows.ps1`. Keep distribution files and
-temporary packaging data there, with final files only after success. Create no
+Preserve existing generated distributions unless the owner requests their removal.
+Keep packaging outputs and temporary data under the application artifacts directory. Create no
 output folders in Codex directories. The package script does not run tests, create
 branches/worktrees or publish releases. Manual GitHub packaging uses the same script.
 

@@ -1,968 +1,743 @@
 /* VBWR B
- *
- * Project: MarkVibe
- * Repository: https://github.com/umbertotechnopreneur/MarkVibe
- * Creator: Umberto Giacobbi | https://umbertogiacobbi.biz
- *
- * VibeWare: Human intent, AI execution, and plenty of tokens
- * Manifesto: https://umbertogiacobbi.biz/vibeware/manifesto
- *
- * Modified with AI: OpenAI Codex; readability and OpenAI key settings; 2026-10-11
- * Human guidance: Umberto Giacobbi; repository readability rules and MIT licensing
- * Modified with AI: OpenAI Codex; typed AI transport and explicit Markdown copy saving; 2026-10-11
- * Human guidance: Umberto Giacobbi; stateless scoped edits and a one-minute deadline
- * Modified with AI: OpenAI Codex; read-only installed UI font discovery; 2026-10-16
- * Human guidance: Umberto Giacobbi; offer installed monospace fonts without installing or changing document fonts
- * Modified with AI: OpenAI Codex; protect original Markdown files from aliased export destinations; 2026-10-16
- * Human guidance: Umberto Giacobbi; preserve originals while saving edited copies, including after the original is removed
- * Modified with AI: OpenAI Codex; compose the visible browser through WPF; 2026-10-16
- * Human guidance: Umberto Giacobbi; correct gray redraw corruption during map selection
- * Modified with AI: OpenAI Codex; selectable native API and Codex CLI connection routing; 2026-10-16
- * Human guidance: Umberto Giacobbi; independent provider tests and explicit document-only sends
- * Modified with AI: OpenAI Codex; opaque direct browser presentation; 2026-10-16
- * Human guidance: Umberto Giacobbi; prevent missing window regions while panning the document map
- * Evidence: AI-DEVELOPMENT-DISCLOSURE.md; .github/tasks/archive.md
- *
- * Copyright (c) 2026 Umberto Giacobbi
- * License: MIT (see LICENSE)
- *
+ * Project: MarkVibe | Creator: Umberto Giacobbi
+ * Created with AI: OpenAI Codex; WinUI 3 native MarkVibe shell
+ * Human guidance: migrate in place with an independent data model and focused WebView2 renderers
+ * Copyright (c) 2026 Umberto Giacobbi | License: MIT (see LICENSE)
  * VBWR E */
-using System.ComponentModel;
-using System.Diagnostics;
-using System.IO;
 using System.Globalization;
+using System.IO;
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
-using System.Text;
-using System.Text.Json;
-using System.Windows;
-using System.Windows.Controls;
 using MarkVibe.Core;
-using MarkVibe.Native;
-using Microsoft.Web.WebView2.Core;
-using Microsoft.Web.WebView2.Wpf;
-using Microsoft.Win32;
-using Microsoft.Win32.SafeHandles;
+using Microsoft.UI.Input;
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Windows.Graphics;
+using Windows.System;
+using Windows.UI.ViewManagement;
+using WinRT.Interop;
 using static MarkVibe.Core.UiStrings;
 
 namespace MarkVibe.Windows;
-/// <summary>Owns the opaque desktop browser, isolated print host and authenticated native operations.</summary>
-internal sealed partial class DesktopWindow : Window
+
+/// <summary>Presentational Windows shell over the workspace, map and AI models.</summary>
+public sealed partial class DesktopWindow : Window
 {
-    private const string Host = "markvibe.local";
-    private const string Origin = "https://" + Host;
+    private const double CompactSidebarBreakpoint = 760;
+    private readonly CancellationTokenSource _lifetime = new();
+    private readonly AccessibilitySettings _accessibility = new();
+    private bool _tracksContrastChanges;
     private readonly DesktopOptions _options;
-    private readonly NativeFiles _files;
-    private readonly RecentLocations _recentLocations;
-    private readonly CurrentDocumentWatcher _documentWatcher;
-    private readonly AiConnectionService _aiConnections;
-    private readonly WebViewDiagnostics _diagnostics = new();
-    // All application overlays live inside the browser. Direct HWND presentation avoids
-    // the capture-to-WPF texture path, which exposed missing regions during map movement.
-    private readonly WebView2 _view = new()
-    {
-        DefaultBackgroundColor = System.Drawing.Color.FromArgb(244, 245, 247)
-    };
-    private readonly WebView2 _print = new()
-    {
-        Width = 960,
-        Height = 900,
-        Visibility = Visibility.Hidden,
-        IsHitTestVisible = false
-    };
-    private readonly SemaphoreSlim _operations = new(1, 1);
-    private readonly string _capability = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
-    private readonly Dictionary<string, byte[]> _printDocuments = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, CancellationTokenSource> _requests = new(StringComparer.Ordinal);
-    private string? _startupDocument;
-    private bool _closing, _initialized;
-    private int _pending;
-    private CoreWebView2Environment? _environment;
-    private readonly string _systemLanguage = CultureInfo.CurrentUICulture.Name;
-    private bool _dark;
-    /// <summary>Creates the visible and print WebViews, native file service and desktop lifetime handlers.</summary>
-    public DesktopWindow(DesktopOptions options)
+    private readonly DesktopWorkspaceModel _model;
+    private readonly DesktopCommandService _commands;
+    private readonly DesktopDialogService _dialogs;
+    private readonly DesktopAlertService _alerts;
+    private readonly DesktopThemeService _theme;
+    private readonly DesktopNavigationService _navigation;
+    private readonly DesktopDocumentFiles _documentFiles;
+    private readonly CurrentDocumentWatcher _watcher;
+    private readonly DesktopPageSearchService _pageSearch;
+    private readonly DesktopFindService _documentFind;
+    private readonly DocumentRendererEnvironment _documentEnvironment;
+    private readonly DocumentRendererRequests _rendererRequests;
+    private readonly WindowsMapModelFactory _mapModels;
+    private readonly MarkdownFileAssociations _associations;
+    private readonly WindowsFolderBreadcrumb _breadcrumbs;
+    private readonly WindowsViewerGlass _previewGlass;
+    private readonly AiConnectionService _connections;
+    private readonly WindowsAiSession _ai;
+    private DocumentWebView? _reader;
+    private DocumentWebView? _preview;
+    private WindowsMapView? _map;
+    private WindowsAiPanel? _assistantPanel;
+    private DesktopWorkspace? _mapWorkspace;
+    private CancellationTokenSource? _previewCancellation;
+    private double? _dragWidth;
+    private double? _dragSourceRatio;
+    private bool _loaded;
+    private bool _outline;
+    private bool _navigatorOpen;
+    private bool _syncingNavigatorToggles;
+    private Control? _navigatorInvoker;
+    private bool _changingWorkspace;
+    private bool _syncingViewSelector;
+    private bool _closing;
+    private bool _closeApproved;
+    private bool _disposed;
+    private RectInt32? _viewSelectorInputRegion;
+    private string? _windowMaterial;
+    private global::Windows.UI.Color? _windowTint;
+    private bool _useWindowBackground;
+
+    /// <summary>Shows native controls before creating a renderer or scanning an opened folder.</summary>
+    internal DesktopWindow(DesktopOptions options, DesktopWorkspaceModel model, DesktopCommandService commands,
+        DesktopDialogService dialogs, DesktopAlertService alerts, DesktopThemeService theme,
+        DesktopNavigationService navigation, DesktopDocumentFiles documentFiles, CurrentDocumentWatcher watcher,
+        DesktopPageSearchService pageSearch, DesktopFindService documentFind, AiConnectionService connections, WindowsAiSession assistant,
+        DocumentRendererEnvironment documentEnvironment, DocumentRendererRequests rendererRequests,
+        WindowsMapModelFactory mapModels, MarkdownFileAssociations associations)
     {
         _options = options;
-        _files = new(options.DataDirectory);
-        _recentLocations = new(options.DataDirectory);
-        _documentWatcher = new CurrentDocumentWatcher(_files, Dispatcher, NotifyDocumentChange);
-        _aiConnections = new(options.DataDirectory);
-        _startupDocument = options.Document;
-        UiStrings.SetLanguage("system", _systemLanguage);
-        Title = "MarkVibe";
-        Background = System.Windows.Media.Brushes.WhiteSmoke;
-        Width = 1250;
-        Height = 820;
-        MinWidth = 480;
-        MinHeight = 400;
-        var grid = new Grid
+        _model = model;
+        _commands = commands;
+        _dialogs = dialogs;
+        _alerts = alerts;
+        _theme = theme;
+        _navigation = navigation;
+        _documentFiles = documentFiles;
+        _watcher = watcher;
+        _pageSearch = pageSearch;
+        _documentFind = documentFind;
+        _connections = connections;
+        _ai = assistant;
+        _documentEnvironment = documentEnvironment;
+        _rendererRequests = rendererRequests;
+        _mapModels = mapModels;
+        _associations = associations;
+        var language = CultureInfo.CurrentUICulture.Name;
+        SetLanguage(_model.Preferences.Language, language);
+        InitializeComponent();
+        if (!WindowsAiPanel.IsUiEnabled)
         {
-            ClipToBounds = true
-        };
-        grid.Children.Add(_print);
-        grid.Children.Add(_view);
-        Content = grid;
-        if (options.SmokeTest)
-        {
-            ShowInTaskbar = false;
-            Left = -16000;
-            Top = -16000;
-            WindowStartupLocation = WindowStartupLocation.Manual;
+            ShellMenu.Items.Remove(AiButton);
         }
+        WireAlerts();
+        WindowsThemeResources.ApplyAliases(WorkArea, "WorkspaceToggleResourceAliases");
+        WindowsThemeResources.ApplyAliases(FindResults, "FindResultsSelectionResourceAliases");
+        ConfigurePaneResizing();
+        AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "MarkVibe.ico"));
+        ApplyShellMenuIcons();
+        ExtendsContentIntoTitleBar = true;
+        SetTitleBar(FocusTitleBar);
+        AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
+        WindowsPaperSurface.AttachFlyout(ShellMenu);
+        WindowsPaperSurface.AttachFlyout(FolderCommandsMenu);
+        _previewGlass = WindowsViewerGlass.Attach(PreviewOverlay, MapSlot, ReaderViewport);
+        Viewport.SizeChanged += (_, _) => QueuePreviewPlacement();
+        ResizeForDisplay();
+        _watcher.Changed += HandleDiskChange;
+        _pageSearch.ProgressChanged += UpdatePageSearchStatus;
+        _pageSearch.Completed += UpdateTree;
+        _documentFind.ResultsChanged += DisplayFindMatches;
+        _ai.Changed += SyncMapReferencePaths;
+        _model.CatalogChanged += CatalogChanged;
 
-        Loaded += Initialize;
-        Activated += OnActivated;
-        SystemEvents.UserPreferenceChanged += UserPreferenceChanged;
-        Closing += OnClosing;
-        Closed += (_, _) =>
+        var footer = new WindowsFooter();
+        footer.AboutRequested += () => _ = RunAsync(AboutAsync);
+        FooterSlot.Children.Add(footer);
+        _breadcrumbs = new WindowsFolderBreadcrumb();
+        _breadcrumbs.NavigateRequested += NavigateFromBreadcrumb;
+        _breadcrumbs.ExploreRequested += RevealFromBreadcrumb;
+        BreadcrumbSlot.Children.Add(_breadcrumbs);
+        _model.CurrentDocumentChanged += UpdateBreadcrumb;
+        _theme.Changed += ApplyThemeState;
+        ApplyPresentation();
+        SyncControls();
+        InstallShortcuts();
+        Shell.ActualThemeChanged += (_, _) =>
         {
-            _documentWatcher.Dispose();
-            SystemEvents.UserPreferenceChanged -= UserPreferenceChanged;
-            _view.Dispose();
-            _print.Dispose();
+            ApplyWindowColors();
+            _ = RunAsync(RefreshRendererAppearanceAsync);
         };
-    }
-
-    /// <summary>Initializes the isolated WebView environment, local asset host and authenticated native bridge.</summary>
-    private async void Initialize(object sender, RoutedEventArgs e)
-    {
         try
         {
-            if (!File.Exists(Path.Combine(_options.AssetsDirectory, "index.html")))
+            _accessibility.HighContrastChanged += OnHighContrastChanged;
+            _tracksContrastChanges = true;
+        }
+        catch (COMException error) when (error.HResult == unchecked((int)0x80070490))
+        {
+            // Some desktops can report contrast at layout time but do not expose its notification service.
+        }
+        AppWindow.Closing += Closing;
+        Closed += ClosedWindow;
+    }
+
+    /// <summary>Fits the initial workspace to its monitor while preserving its reading width at higher DPI.</summary>
+    private void ResizeForDisplay()
+    {
+        var scale = GetDpiForWindow(WindowNative.GetWindowHandle(this)) / 96d;
+        var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
+        AppWindow.Resize(new SizeInt32(
+            Math.Min(work.Width, (int)Math.Round(1350 * scale)),
+            Math.Min(work.Height, (int)Math.Round(880 * scale))));
+    }
+
+    /// <summary>Returns the effective DPI of this per-monitor-aware window before its XAML root loads.</summary>
+    [DllImport("user32.dll", ExactSpelling = true)]
+    private static extern uint GetDpiForWindow(IntPtr window);
+
+    /// <summary>Restores the native session or handles a file association after the first shell layout.</summary>
+    private async void ShellLoaded(object sender, RoutedEventArgs args)
+    {
+        if (_loaded)
+        {
+            return;
+        }
+        _loaded = true;
+        WindowsUiFont.ApplyTo(Shell);
+        ApplyGeometry();
+        if (WindowsAiPanel.IsUiEnabled && _model.Layout.AiOpen)
+        {
+            EnsureAssistantPanel();
+            _ = RunAsync(_ => _ai.ActivateAsync());
+        }
+        if (_options.Document is { } requested)
+        {
+            await RunAsync(token => OpenLocationAsync(requested, "files", false, token));
+        }
+        else if (_model.Preferences.RememberLastDocument && _model.Files.Session is { Entry: { } } session)
+        {
+            ResumeButton.Visibility = Visibility.Visible;
+            await RunAsync(token => SwitchWorkspaceAsync(session.Root, session.Entry.Path, session.Entry, token));
+        }
+        if (!_disposed)
+        {
+            await RunAsync(token => _associations.OfferAsync(Shell.XamlRoot, token));
+        }
+    }
+
+    /// <summary>Applies native shortcuts while leaving the renderer responsible for text selection and editing keys.</summary>
+    private void InstallShortcuts()
+    {
+        AddShortcut(VirtualKey.O, VirtualKeyModifiers.Control, () => _ = RunAsync(PickFileAsync));
+        AddShortcut(VirtualKey.O, VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift, () => _ = RunAsync(PickFolderAsync));
+        AddShortcut(VirtualKey.F, VirtualKeyModifiers.Control, () => ShowFind());
+        AddShortcut((VirtualKey)0xBC, VirtualKeyModifiers.Control, () => _ = RunAsync(SettingsAsync));
+        if (WindowsAiPanel.IsUiEnabled)
+        {
+            AddShortcut(VirtualKey.I, VirtualKeyModifiers.Control, () => _ = RunAsync(token => SetAssistantOpenAsync(!_model.Layout.AiOpen, token)));
+        }
+        AddShortcut(VirtualKey.F3, VirtualKeyModifiers.None, () => _ = RunAsync(token => MoveFindAsync(1, token)));
+        AddShortcut(VirtualKey.F3, VirtualKeyModifiers.Shift, () => _ = RunAsync(token => MoveFindAsync(-1, token)));
+        AddShortcut(VirtualKey.Left, VirtualKeyModifiers.Menu, () =>
+            _ = RunAsync(HasMapPreviewFocus() ? BackMapPreviewAsync : token => GoHistoryAsync(-1, token)));
+        AddShortcut(VirtualKey.Right, VirtualKeyModifiers.Menu, () => _ = RunAsync(token => GoHistoryAsync(1, token)));
+        var escape = new KeyboardAccelerator { Key = VirtualKey.Escape };
+        escape.Invoked += (accelerator, args) =>
+        {
+            if (_model.Find.IsOpen)
             {
-                throw new InvalidOperationException("Desktop assets are missing. Run npm run bundle, then dotnet build MarkVibe.slnx.");
+                _ = RunAsync(_ => CloseFindAsync(restoreFocus: _findPaneOpen));
+                args.Handled = true;
             }
-
-            var arguments = "--no-first-run";
-            if (_options.DebugPort != 0)
-            {
-                arguments += " --remote-debugging-address=127.0.0.1 --remote-debugging-port=" + _options.DebugPort;
-            }
-
-            _environment = await CoreWebView2Environment.CreateAsync(null, Path.Combine(_options.DataDirectory, "WebView2"), new() { AdditionalBrowserArguments = arguments });
-            await _view.EnsureCoreWebView2Async(_environment);
-            WindowsBackdrop.Apply(this, _view, _dark);
-            var core = _view.CoreWebView2;
-            core.SetVirtualHostNameToFolderMapping(Host, _options.AssetsDirectory, CoreWebView2HostResourceAccessKind.Deny);
-            Secure(core, true);
-            await _diagnostics.AttachAsync(core);
-            core.WebMessageReceived += MessageReceived;
-            core.NavigationStarting += (_, args) =>
-            {
-                if (MainPage(args.Uri))
-                {
-                    // Virtual host folder mapping has no implicit directory index.
-                    // Normalize a root reload to the actual bundled entry file.
-                    var entryUri = new Uri(args.Uri);
-                    if (entryUri.AbsolutePath == "/")
-                    {
-                        args.Cancel = true;
-                        core.Navigate(Origin + "/index.html" + entryUri.Query + entryUri.Fragment);
-                    }
-                    return;
-                }
-
-                args.Cancel = true;
-                if (args.IsUserInitiated)
-                {
-                    OpenExternal(args.Uri);
-                }
-            };
-            core.NewWindowRequested += (_, args) =>
+            else if (CloseNavigator(restoreFocus: true))
             {
                 args.Handled = true;
-                if (args.IsUserInitiated)
-                {
-                    OpenExternal(args.Uri);
-                }
-            };
-            core.FrameNavigationStarting += (_, args) =>
+            }
+            else if (PreviewOverlay.Visibility == Visibility.Visible)
             {
-                // The opaque Mermaid frame contains its own hash-authorized runtime and loads no subresources.
-                if (args.Uri != "about:blank" && args.Uri != Origin + "/js/diagram-frame.html")
-                {
-                    args.Cancel = true;
-                }
-            };
-            await core.AddScriptToExecuteOnDocumentCreatedAsync("if(location.origin === '" + Origin + "' && window === window.top) Object.defineProperty(window,'markvibeDesktop',{value:Object.freeze({version:1,capability:'" + _capability + "'})});");
-            _initialized = true;
-            core.Navigate(Origin + "/index.html");
-        }
-        catch (WebView2RuntimeNotFoundException error)
+                DismissPreview();
+                args.Handled = true;
+            }
+        };
+        Shell.KeyboardAccelerators.Add(escape);
+    }
+
+    /// <summary>Registers one native command accelerator on the owning shell.</summary>
+    private void AddShortcut(VirtualKey key, VirtualKeyModifiers modifiers, Action action)
+    {
+        var shortcut = new KeyboardAccelerator { Key = key, Modifiers = modifiers };
+        shortcut.Invoked += (_, args) => { action(); args.Handled = true; };
+        Shell.KeyboardAccelerators.Add(shortcut);
+    }
+
+    /// <summary>Runs a user command under the window lifetime and displays only meaningful failures.</summary>
+    private async Task RunAsync(Func<CancellationToken, Task> operation)
+    {
+        if (_disposed)
         {
-            DesktopLog.Error("webview.runtimeMissing", error);
-            ShowFailure("Install the Microsoft Edge WebView2 Runtime, then reopen MarkVibe. No runtime was installed automatically.");
+            return;
+        }
+        try
+        {
+            await operation(_lifetime.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            // Closing or a newer command supersedes this action.
         }
         catch (Exception error)
         {
-            DesktopLog.Error("webview.startupFailure", error);
-            ShowFailure(error.Message);
+            DesktopLog.Error("desktop.command-failed", error);
+            if (!_disposed)
+            {
+                _alerts.ShowToast(error.Message, DesktopAlertSeverity.Error);
+            }
         }
     }
 
-    /// <summary>Displays a startup failure in the desktop host when the application cannot load.</summary>
-    private void ShowFailure(string message)
+    /// <summary>Sets native theme and persisted pane geometry.</summary>
+    private void ApplyPresentation()
     {
-        Content = new TextBlock
+        var preferences = _model.Preferences;
+        Shell.RequestedTheme = preferences.Appearance switch
         {
-            Text = "MarkVibe could not start.\n\n" + message,
-            Margin = new Thickness(32),
-            TextWrapping = TextWrapping.Wrap
+            "dark" => ElementTheme.Dark,
+            "light" => ElementTheme.Light,
+            _ => ElementTheme.Default
         };
-        if (_options.SmokeTest)
+        ApplyWindowColors();
+        _theme.Update(IsDark, _accessibility.HighContrast);
+        ApplyGeometry();
+        UpdateLabels();
+    }
+
+    /// <summary>Applies the model's shared theme to the native shell and any realized map.</summary>
+    private void ApplyThemeState(DesktopThemeState state)
+    {
+        var preferences = state.Preferences;
+        ApplyWorkspaceBackground(state);
+        _map?.SetAppearance(state.Dark, preferences.Acrylic, preferences.GraphPalette, preferences.GraphFont, _useWindowBackground);
+        if (WindowsUiFont.Select(preferences.UiFont))
         {
-            File.WriteAllText(Path.Combine(_options.DataDirectory, "startup-error.txt"), message);
+            WindowsUiFont.ApplyTo(Shell);
         }
     }
 
-    /// <summary>Configures WebView capabilities and resource boundaries for the visible or print view.</summary>
-    private void Secure(CoreWebView2 core, bool bridge)
+    /// <summary>Applies one tint behind the workspace and lets the default or contrast theme own its own surfaces.</summary>
+    private void ApplyWorkspaceBackground(DesktopThemeState state)
     {
-        core.Settings.AreHostObjectsAllowed = false;
-        core.Settings.IsWebMessageEnabled = bridge;
-        core.Settings.IsScriptEnabled = bridge;
-        core.Settings.AreDevToolsEnabled = bridge && _options.SmokeTest;
-        core.Settings.AreDefaultContextMenusEnabled = bridge;
-        core.Settings.IsPasswordAutosaveEnabled = false;
-        core.Settings.IsGeneralAutofillEnabled = false;
-        core.PermissionRequested += (_, args) => args.State = CoreWebView2PermissionState.Deny;
-        core.DownloadStarting += (_, args) => args.Cancel = true;
-        core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
-        core.WebResourceRequested += (_, args) =>
+        var preferences = state.Preferences;
+        var material = state.HighContrast ? WindowBackground.ThemeMaterial : preferences.WindowMaterial;
+        if (_windowMaterial != material)
         {
-            if (Uri.TryCreate(args.Request.Uri, UriKind.Absolute, out var uri) && uri.Scheme == "https" && uri.Host == Host)
-            {
-                return;
-            }
+            SystemBackdrop = WindowsWorkspaceBackdrop.Create(material);
+            _windowMaterial = material;
+        }
 
-            if (args.Request.Uri.StartsWith("data:", StringComparison.Ordinal) ||
-                args.Request.Uri.StartsWith("blob:" + Origin + "/", StringComparison.Ordinal))
-            {
-                return;
-            }
+        var useWindowBackground = !state.HighContrast && WindowBackground.IsCustomized(preferences);
+        var tint = useWindowBackground ? WindowBackground.Tint(preferences.WindowTint, state.Dark) : null;
+        global::Windows.UI.Color? color = tint is uint rgb && preferences.WindowTintOpacity > 0
+            ? global::Windows.UI.Color.FromArgb((byte)((preferences.WindowTintOpacity * 255 + 50) / 100),
+                (byte)(rgb >> 16), (byte)((rgb >> 8) & 0xff), (byte)(rgb & 0xff))
+            : null;
+        if (_windowTint != color)
+        {
+            WindowTintLayer.Background = color is { } fill ? new SolidColorBrush(fill) : null;
+            _windowTint = color;
+        }
 
-            args.Response = _environment!.CreateWebResourceResponse(Stream.Null, 403, "External resources blocked", "Content-Type: text/plain");
-        };
-    }
-
-    /// <summary>Checks that a navigation targets the local application entry page.</summary>
-    private static bool MainPage(string value) => Uri.TryCreate(value, UriKind.Absolute, out var uri) &&
-        uri.Scheme == "https" &&
-        uri.Host == Host &&
-        uri.IsDefaultPort &&
-        uri.AbsolutePath is "/" or "/index.html";
-    /// <summary>Opens an allowed external URL with the operating system's registered handler.</summary>
-    private static void OpenExternal(string value)
-    {
-        if (!Uri.TryCreate(value, UriKind.Absolute, out var uri) ||
-            uri.Scheme is not ("http" or "https" or "mailto") ||
-            value.Any(char.IsControl))
+        if (_useWindowBackground == useWindowBackground)
         {
             return;
         }
-
-        try
+        _useWindowBackground = useWindowBackground;
+        if (useWindowBackground)
         {
-            Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
-        }
-        catch (Win32Exception)
-        {
-        }
-    }
-
-    /// <summary>Authenticates and bounds browser requests, handles cancellation and returns structured native responses.</summary>
-    private async void MessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
-    {
-        if (!MainPage(e.Source) || !MainPage(_view.CoreWebView2.Source) || e.WebMessageAsJson.Length > 45 * 1048576)
-        {
-            return;
-        }
-
-        string? id = null;
-        try
-        {
-            using var message = JsonDocument.Parse(e.WebMessageAsJson, new() { MaxDepth = 20 });
-            var root = message.RootElement;
-            if (root.GetProperty("version").GetInt32() != 1 || root.GetProperty("capability").GetString() != _capability)
-            {
-                return;
-            }
-
-            id = root.GetProperty("id").GetString();
-            if (id == null || id.Length > 80)
-            {
-                return;
-            }
-
-            var operation = root.GetProperty("operation").GetString();
-            var args = root.GetProperty("args").Clone();
-            if (operation == "cancel")
-            {
-                if (_requests.TryGetValue(args.GetProperty("requestId").GetString() ?? "", out var active))
-                {
-                    active.Cancel();
-                }
-
-                return;
-            }
-
-            if (_requests.ContainsKey(id) || _requests.Count >= 64)
-            {
-                throw new WorkspaceException("native-busy", "Too many local requests. Wait and retry.");
-            }
-
-            using var cancellation = new CancellationTokenSource();
-            _requests[id] = cancellation;
-            _pending++;
-            var gateHeld = false;
-            try
-            {
-                // Provider work must not hold the file/export gate for minutes.
-                // Its independent cancellation still participates in close protection.
-                if (!IsAiOperation(operation))
-                {
-                    await _operations.WaitAsync(cancellation.Token);
-                    gateHeld = true;
-                }
-                cancellation.Token.ThrowIfCancellationRequested();
-                var result = await Dispatch(operation, args, cancellation.Token);
-                if (!_closing && MainPage(_view.CoreWebView2.Source))
-                {
-                    _view.CoreWebView2.PostWebMessageAsJson(Wire.Encode(new { version = 1, id, ok = true, value = result }));
-                }
-            }
-            finally
-            {
-                if (gateHeld)
-                {
-                    _operations.Release();
-                }
-                _pending--;
-                _requests.Remove(id);
-            }
-        }
-        catch (Exception error)
-        {
-            if (error is not OperationCanceledException)
-            {
-                DesktopLog.Error("native.requestFailure", error);
-            }
-            if (id != null && !_closing && MainPage(_view.CoreWebView2.Source))
-            {
-                var issue = error as WorkspaceException;
-                _view.CoreWebView2.PostWebMessageAsJson(Wire.Encode(new { version = 1, id, ok = false, code = error is OperationCanceledException ? "cancelled" : issue?.Code ?? "native-failed", message = error is OperationCanceledException ? "Action cancelled." : issue?.Message ?? "The local operation failed. Check file access and retry; existing files were preserved." }));
-            }
-        }
-    }
-
-    /// <summary>Identifies independent AI requests so they never hold the local file/export gate.</summary>
-    private static bool IsAiOperation(string? operation)
-    {
-        return operation?.StartsWith("ai.", StringComparison.Ordinal) == true;
-    }
-
-    /// <summary>Routes validated bridge operations to local workspace, sidecar and export services.</summary>
-    private async Task<object?> Dispatch(string? operation, JsonElement args, CancellationToken token)
-    {
-        if (_options.SmokeTest && operation?.StartsWith("file.", StringComparison.Ordinal) == true)
-        {
-            throw new WorkspaceException("test-shell-disabled", "External file actions are unavailable in the isolated verification profile.");
-        }
-        // Isolated checks never inspect saved credentials or start an AI connection.
-        if (_options.SmokeTest && IsAiOperation(operation))
-        {
-            if (operation == "ai.connection.status")
-            {
-                var provider = args.TryGetProperty("provider", out var requestedProvider)
-                    && requestedProvider.ValueKind == JsonValueKind.String
-                    && requestedProvider.GetString() == AiProviders.CodexCli
-                        ? AiProviders.CodexCli
-                        : AiProviders.ApiKey;
-                return new AiConnectionStatus(provider, false, false,
-                    "AI connections are unavailable in the isolated verification profile.");
-            }
-            throw new WorkspaceException("test-api-disabled",
-                "AI connections are unavailable in the isolated verification profile.");
-        }
-        if (IsAiOperation(operation))
-        {
-            return await DispatchAiAsync(operation!, args, token);
-        }
-
-        // Reads a required string argument from the authenticated request payload.
-        string Text(string key) => args.GetProperty(key).GetString() ?? throw new WorkspaceException("invalid-request", "Missing native argument.");
-        switch (operation)
-        {
-            case "initialize":
-                return new
-                {
-                    session = _files.Session,
-                    startup = _startupDocument != null,
-                    systemLanguage = _systemLanguage,
-                    acrylicAvailable = WindowsBackdrop.Supported
-                };
-            case "ui.fonts":
-                return UiFontCatalog.Installed(System.Windows.Media.Fonts.SystemFontFamilies
-                    .SelectMany(family => family.FamilyNames.Values.Append(family.Source)));
-            case "fileAssociations.status":
-                return MarkdownFileAssociations.GetStatus(_options);
-            case "fileAssociations.configure":
-                MarkdownFileAssociations.OpenSettings(_options);
-                return true;
-            case "window.appearance":
-                _dark = args.GetProperty("dark").GetBoolean();
-                UiStrings.SetLanguage(Text("language"), _systemLanguage);
-                return new
-                {
-                    acrylic = WindowsBackdrop.Apply(this, _view, _dark),
-                    acrylicAvailable = WindowsBackdrop.Supported,
-                    accent = WindowsBackdrop.Accent
-                };
-            case "document.saveCopy":
-                return await SaveMarkdownCopyAsync(Text("source"), Text("filename"), Text("workspaceId"), Text("path"), token);
-            case "file.path":
-                return _files.ResolveLocation(Text("workspaceId"), Text("path"));
-            case "file.reveal":
-            case "file.terminal":
-                DesktopFileActions.OpenLocation(_files, Text("workspaceId"), Text("path"), operation == "file.terminal");
-                return true;
-            case "file.deleteRevision":
-                return DesktopRecycleBin.Revision(_files, Text("workspaceId"), Text("path"));
-            case "file.delete":
-                DesktopRecycleBin.Delete(_files, Text("workspaceId"), Text("path"), Text("revision"));
-                return true;
-            case "file.browser":
-                return await OpenBrowserPreviewAsync(Text("html"), token);
-            case "workspace.recent":
-                return _recentLocations.List(Text("kind"));
-            case "workspace.open":
-            {
-                var mode = Text("mode");
-                string? root = null;
-                string? selected = null;
-                if (mode == "resume")
-                {
-                    return _files.Resume();
-                }
-
-                if (mode == "recent")
-                {
-                    var recent = _recentLocations.Resolve(Text("recentPath"), Text("recentKind"));
-                    if (recent.Kind == "folder")
-                    {
-                        root = recent.Path;
-                    }
-                    else
-                    {
-                        selected = recent.Path;
-                    }
-                }
-                else if (mode == "parent")
-                {
-                    var currentRoot = _files.Root(Text("workspaceId"));
-                    root = Directory.GetParent(currentRoot)?.FullName
-                        ?? throw new WorkspaceException("no-parent", "This folder has no parent folder.");
-                }
-                else if (_startupDocument != null)
-                {
-                    selected = _startupDocument;
-                    _startupDocument = null;
-                }
-                else if (mode == "files")
-                {
-                    var picker = new OpenFileDialog
-                    {
-                        Title = T("Open Markdown document"),
-                        Filter = T("Markdown documents") + "|*.md;*.markdown;*.mdown",
-                        CheckFileExists = true
-                    };
-                    if (picker.ShowDialog(this) == true)
-                    {
-                        selected = picker.FileName;
-                    }
-                }
-                else if (mode is "folder" or "reopen" or "connected")
-                {
-                    var picker = new OpenFolderDialog
-                    {
-                        Title = T("Open documentation folder"),
-                        Multiselect = false
-                    };
-                    if (picker.ShowDialog(this) == true)
-                    {
-                        root = picker.FolderName;
-                    }
-                }
-                else
-                {
-                    throw new WorkspaceException("unknown-action", "This native workspace action is unavailable.");
-                }
-
-                if (selected != null)
-                {
-                    if (!WorkspacePath.IsMarkdown(selected))
-                    {
-                        throw new WorkspaceException("unsupported-file", "Choose a Markdown document.");
-                    }
-
-                    root = Path.GetDirectoryName(selected);
-                }
-
-                if (root == null)
-                {
-                    throw new WorkspaceException("cancelled", "No folder or document was selected.");
-                }
-
-                var info = _files.Open(root);
-                try
-                {
-                    await _recentLocations.RememberAsync(selected ?? root, selected == null ? "folder" : "files", token);
-                }
-                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-                {
-                    // Opening an accessible document must still work if the local history cannot be saved.
-                    DesktopLog.Write("warning", "recent-locations.save-failed");
-                }
-                if (selected != null)
-                {
-                    return new
-                    {
-                        info.Id,
-                        info.Name,
-                        info.Mode,
-                        info.Capabilities,
-                        selectedPath = Path.GetFileName(selected)
-                    };
-                }
-
-                return info;
-            }
-
-            case "workspace.entries":
-                return await Task.Run(() => _files.Entries(Text("workspaceId")));
-            case "workspace.read":
-                return Convert.ToBase64String(await _files.ReadAsync(Text("workspaceId"), Text("path"), token));
-            case "document.watch":
-                _documentWatcher.Start(Text("workspaceId"), Text("path"), Text("watchId"), Text("fingerprint"));
-                return true;
-            case "document.watch.stop":
-                _documentWatcher.Stop();
-                return true;
-            case "map.read":
-                return await _files.ReadMapAsync(Text("workspaceId"), token);
-            case "map.write":
-                return await _files.WriteMapAsync(Text("workspaceId"), Text("revision"), Text("json"), token);
-            case "session.remember":
-                await _files.RememberAsync(
-                    args.TryGetProperty("entry", out var entry) && entry.ValueKind == JsonValueKind.Object ? Wire.Decode<HistoryEntry>(entry.GetRawText()) : null,
-                    args.GetProperty("enabled").GetBoolean(),
-                    token
-                );
-                return true;
-            case "export.save":
-                return await SaveExport(Text("format"), Text("filename"), Text("html"), token);
-            case "map.export":
-            {
-                var json = Text("json");
-                var filename = Text("filename");
-                if (Encoding.UTF8.GetByteCount(json) > MapLayoutCodec.MaximumBytes ||
-                    Path.GetFileName(filename) != filename ||
-                    filename != MapLayoutCodec.FileName)
-                {
-                    throw new WorkspaceException("invalid-export", "Invalid sidecar backup.");
-                }
-
-                _ = MapLayoutCodec.Read(json);
-
-                string destination;
-                if (_options.SmokeTest)
-                {
-                    Directory.CreateDirectory(_options.ExportDirectory!);
-                    destination = Path.Combine(_options.ExportDirectory!, filename);
-                }
-                else
-                {
-                    var picker = new SaveFileDialog
-                    {
-                        Title = T("Save layout"),
-                        FileName = filename,
-                        Filter = T("Map layout JSON") + "|*.json",
-                        OverwritePrompt = true
-                    };
-                    if (picker.ShowDialog(this) != true)
-                    {
-                        throw new WorkspaceException("cancelled", "Sidecar backup cancelled.");
-                    }
-
-                    destination = picker.FileName;
-                }
-
-                token.ThrowIfCancellationRequested();
-                await AtomicFile.WriteTextAsync(destination, json, token);
-                return true;
-            }
-
-            default:
-                throw new WorkspaceException("unknown-action", "This native operation is unavailable.");
-        }
-    }
-
-    /// <summary>Opens a bounded script-free rendered preview through the user's HTML browser association.</summary>
-    private async Task<object> OpenBrowserPreviewAsync(string html, CancellationToken token)
-    {
-        if (Encoding.UTF8.GetByteCount(html) > 32 * 1048576 || !html.StartsWith("<!DOCTYPE html>", StringComparison.OrdinalIgnoreCase))
-        {
-            throw new WorkspaceException("invalid-export", "The browser preview exceeds its document limit.");
-        }
-        var previewDirectory = Path.Combine(_options.DataDirectory, "Previews");
-        Directory.CreateDirectory(previewDirectory);
-        var previewPath = Path.Combine(previewDirectory, Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(html))) + ".html");
-        await AtomicFile.WriteTextAsync(previewPath, html, token);
-        token.ThrowIfCancellationRequested();
-        Process.Start(new ProcessStartInfo(previewPath) { UseShellExecute = true });
-        // Retain a small cache for open tabs, deleting only this feature's hash-named preview files.
-        foreach (var previous in new DirectoryInfo(previewDirectory).EnumerateFiles("*.html")
-            .Where(file => file.Name.Length == 69 && file.Name[..64].All(Uri.IsHexDigit))
-            .OrderByDescending(file => file.LastWriteTimeUtc).Skip(8))
-        {
-            try { previous.Delete(); }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
-        }
-        return new { opened = true };
-    }
-
-    /// <summary>Saves an edited Markdown copy through an explicit picker; opened workspace files remain protected.</summary>
-    private async Task<object> SaveMarkdownCopyAsync(string source, string filename, string workspaceId, string path, CancellationToken token)
-    {
-        if (Path.GetFileName(filename) != filename || filename.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0
-            || !filename.EndsWith(".md", StringComparison.OrdinalIgnoreCase)
-            || Encoding.UTF8.GetByteCount(source) > Limits.DocumentBytes)
-        {
-            throw new WorkspaceException("invalid-export", "Choose a valid Markdown filename within the document size limit.");
-        }
-        var picker = new SaveFileDialog
-        {
-            Title = T("Save Markdown copy"),
-            FileName = filename,
-            DefaultExt = ".md",
-            Filter = T("Markdown documents") + "|*.md",
-            OverwritePrompt = true,
-            AddExtension = true
-        };
-        if (picker.ShowDialog(this) != true)
-        {
-            return new { saved = false, cancelled = true };
-        }
-        var destination = Path.GetFullPath(picker.FileName);
-        if (!destination.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
-        {
-            throw new WorkspaceException("invalid-export", "Choose a filename ending in .md.");
-        }
-        using var originalGuard = ProtectMarkdownOriginal(workspaceId, path, destination);
-        token.ThrowIfCancellationRequested();
-        await AtomicFile.WriteTextAsync(destination, source, token);
-        return new { saved = true, cancelled = false };
-    }
-
-    /// <summary>Rejects original-path aliases and temporarily prevents replacing an existing original during the copy write.</summary>
-    private SafeFileHandle? ProtectMarkdownOriginal(string workspaceId, string path, string destination)
-    {
-        if (!workspaceId.StartsWith("native:", StringComparison.Ordinal))
-        {
-            return null;
-        }
-
-        var relativePath = WorkspacePath.Normalize(path, imported: true).Replace('/', Path.DirectorySeparatorChar);
-        var originalPath = Path.GetFullPath(Path.Combine(_files.Root(workspaceId), relativePath));
-        if (string.Equals(originalPath, destination, StringComparison.OrdinalIgnoreCase))
-        {
-            throw new WorkspaceException("markdown-copy", "Choose a new filename for the edited copy, outside the opened Markdown files.");
-        }
-
-        // Metadata-only access follows junctions without requiring content access. Excluding delete sharing
-        // also prevents a destination alias from replacing the original between validation and atomic rename.
-        var original = OpenFileMetadata(originalPath, 0, FileShare.ReadWrite, IntPtr.Zero, FileMode.Open, 0, IntPtr.Zero);
-        if (original.IsInvalid)
-        {
-            var error = Marshal.GetLastWin32Error();
-            original.Dispose();
-            if (error is 2 or 3)
-            {
-                // Removed originals must not prevent exporting an otherwise valid in-memory revision.
-                return null;
-            }
-            throw new Win32Exception(error);
-        }
-
-        try
-        {
-            if (File.Exists(destination))
-            {
-                using var target = OpenFileMetadata(destination, 0, FileShare.ReadWrite | FileShare.Delete, IntPtr.Zero, FileMode.Open, 0, IntPtr.Zero);
-                if (target.IsInvalid)
-                {
-                    throw new Win32Exception(Marshal.GetLastWin32Error());
-                }
-                if (string.Equals(FinalFilePath(original), FinalFilePath(target), StringComparison.OrdinalIgnoreCase))
-                {
-                    throw new WorkspaceException("markdown-copy", "Choose a new filename for the edited copy, outside the opened Markdown files.");
-                }
-            }
-            return original;
-        }
-        catch
-        {
-            original.Dispose();
-            throw;
-        }
-    }
-
-    /// <summary>Obtains the normalized Windows path behind an opened file, resolving directory junctions and short-name aliases.</summary>
-    private static string FinalFilePath(SafeFileHandle handle)
-    {
-        var path = new StringBuilder(512);
-        var length = GetFinalPathNameByHandle(handle, path, (uint)path.Capacity, 0);
-        if (length >= path.Capacity)
-        {
-            path.Capacity = checked((int)length + 1);
-            length = GetFinalPathNameByHandle(handle, path, (uint)path.Capacity, 0);
-        }
-        if (length == 0 || length >= path.Capacity)
-        {
-            throw new Win32Exception(Marshal.GetLastWin32Error());
-        }
-        return path.ToString();
-    }
-
-    /// <summary>Opens a metadata handle with explicit sharing while leaving file content unchanged.</summary>
-    [DllImport("kernel32.dll", EntryPoint = "CreateFileW", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
-    private static extern SafeFileHandle OpenFileMetadata(string filename, uint access, FileShare share, IntPtr security,
-        FileMode creation, uint flags, IntPtr template);
-
-    /// <summary>Reads the normalized final path for a metadata handle using the Windows file API.</summary>
-    [DllImport("kernel32.dll", EntryPoint = "GetFinalPathNameByHandleW", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
-    private static extern uint GetFinalPathNameByHandle(SafeFileHandle handle, StringBuilder path, uint capacity, uint flags);
-
-    /// <summary>Saves the prepared HTML or PDF through the native destination and print pipeline.</summary>
-    private async Task<object> SaveExport(string format, string filename, string html, CancellationToken token)
-    {
-        if (format is not ("html" or "pdf") ||
-            Path.GetFileName(filename) != filename ||
-            filename.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
-            !filename.EndsWith("." + format, StringComparison.Ordinal) ||
-            Encoding.UTF8.GetByteCount(html) > 32 * 1048576)
-        {
-            throw new WorkspaceException("invalid-export", "The export exceeds its size or filename limit.");
-        }
-
-        string destination;
-        if (_options.SmokeTest)
-        {
-            Directory.CreateDirectory(_options.ExportDirectory!);
-            destination = Path.Combine(_options.ExportDirectory!, filename);
+            var clear = (Brush)Application.Current.Resources["TransparentSurfaceBrush"];
+            NavigationRail.Background = FindPane.Background = Sidebar.Background = SplitLabels.Background = clear;
         }
         else
         {
-            var picker = new SaveFileDialog
-            {
-                Title = T("Save document export"),
-                FileName = filename,
-                DefaultExt = "." + format,
-                Filter = format == "pdf" ? T("PDF document") + "|*.pdf" : T("HTML document") + "|*.html",
-                OverwritePrompt = true,
-                AddExtension = true
-            };
-            if (picker.ShowDialog(this) != true)
-            {
-                return new
-                {
-                    filename,
-                    saved = false,
-                    cancelled = true
-                };
-            }
-
-            destination = picker.FileName;
+            NavigationRail.ClearValue(Border.BackgroundProperty);
+            FindPane.ClearValue(Border.BackgroundProperty);
+            Sidebar.ClearValue(Border.BackgroundProperty);
+            SplitLabels.ClearValue(Grid.BackgroundProperty);
         }
-
-        if (!destination.EndsWith("." + format, StringComparison.OrdinalIgnoreCase))
-        {
-            throw new WorkspaceException("invalid-export", "Choose a filename ending in ." + format + ".");
-        }
-
-        token.ThrowIfCancellationRequested();
-        if (format == "html")
-        {
-            await AtomicFile.WriteTextAsync(destination, html, token);
-        }
-        else
-        {
-            await _print.EnsureCoreWebView2Async(_environment);
-            var core = _print.CoreWebView2;
-            if (!_printConfigured)
-            {
-                _printConfigured = true;
-                Secure(core, false);
-                core.NavigationStarting += (_, args) =>
-                {
-                    if (!args.Uri.StartsWith(Origin + "/export/", StringComparison.Ordinal))
-                    {
-                        args.Cancel = true;
-                    }
-                };
-                core.NewWindowRequested += (_, args) => args.Handled = true;
-                core.WebResourceRequested += (_, args) =>
-                {
-                    if (_printDocuments.TryGetValue(args.Request.Uri, out var bytes))
-                    {
-                        args.Response = _environment!.CreateWebResourceResponse(
-                            new MemoryStream(bytes, false),
-                            200,
-                            "OK",
-                            "Content-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nContent-Security-Policy: default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; script-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
-                        );
-                    }
-                };
-            }
-
-            var address = Origin + "/export/" + Guid.NewGuid().ToString("N") + ".html";
-            _printDocuments[address] = Encoding.UTF8.GetBytes(html);
-            var loaded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            // Waits for the hidden print WebView navigation to complete before PDF generation.
-            void Completed(object? sender, CoreWebView2NavigationCompletedEventArgs e)
-            {
-                if (e.IsSuccess)
-                {
-                    loaded.TrySetResult();
-                }
-                else
-                {
-                    loaded.TrySetException(new IOException("The PDF document could not be loaded."));
-                }
-            }
-
-            core.NavigationCompleted += Completed;
-            try
-            {
-                core.Navigate(address);
-                await loaded.Task.WaitAsync(TimeSpan.FromSeconds(20), token);
-                // Load completion includes embedded images. ExecuteScript is host initiated
-                // and remains available with page scripts disabled.
-                var ready = false;
-                for (var attempt = 0; attempt < 100; attempt++)
-                {
-                    token.ThrowIfCancellationRequested();
-                    if (await core.ExecuteScriptAsync("document.fonts.status==='loaded' && Array.from(document.images).every(i=>i.complete)") == "true")
-                    {
-                        ready = true;
-                        break;
-                    }
-
-                    await Task.Delay(100, token);
-                }
-
-                if (!ready)
-                {
-                    throw new IOException("The PDF images or fonts did not finish loading.");
-                }
-
-                var settings = _environment!.CreatePrintSettings();
-                settings.ShouldPrintBackgrounds = true;
-                settings.ShouldPrintHeaderAndFooter = false;
-                settings.PageWidth = 8.2677;
-                settings.PageHeight = 11.6929;
-                settings.MarginTop = settings.MarginBottom = settings.MarginLeft = settings.MarginRight = 0;
-                using var pdf = await core.PrintToPdfStreamAsync(settings);
-                if (pdf == null)
-                {
-                    throw new IOException("WebView2 did not return a PDF.");
-                }
-
-                await AtomicFile.WriteAsync(destination, pdf, token);
-            }
-            finally
-            {
-                core.NavigationCompleted -= Completed;
-                _printDocuments.Remove(address);
-            }
-        }
-
-        return new
-        {
-            filename = Path.GetFileName(destination),
-            saved = true,
-            cancelled = false
-        };
     }
 
-    private bool _printConfigured;
-    /// <summary>Defers closing until browser edits and native requests are safe to finish.</summary>
-    private async void OnClosing(object? sender, CancelEventArgs e)
+    /// <summary>Matches the native caption to the shell material and keeps system colors in Contrast themes.</summary>
+    private void ApplyWindowColors()
     {
-        if (_closing || !_initialized)
+        var dark = Shell.ActualTheme == ElementTheme.Dark;
+        var titleBar = AppWindow.TitleBar;
+        titleBar.PreferredTheme = dark ? TitleBarTheme.Dark : TitleBarTheme.Light;
+        global::Windows.UI.Color? captionBackground = _accessibility.HighContrast ? null : Microsoft.UI.Colors.Transparent;
+        titleBar.ButtonBackgroundColor = captionBackground;
+        titleBar.ButtonInactiveBackgroundColor = captionBackground;
+    }
+
+    /// <summary>Updates the shell on its UI thread when Windows changes the contrast setting.</summary>
+    private void OnHighContrastChanged(AccessibilitySettings sender, object args) =>
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (!_disposed)
+            {
+                ApplyWindowColors();
+                _ = RunAsync(RefreshRendererAppearanceAsync);
+            }
+        });
+
+    /// <summary>Fits the native title bar, transient navigation and assistant to the window.</summary>
+    private void ApplyGeometry()
+    {
+        var layout = _model.Layout;
+        var width = Shell.ActualWidth;
+        var compact = IsCompactWorkspace;
+        PlaceViewSelector();
+        if (_model.Workspace == null)
+        {
+            _navigatorOpen = false;
+            _navigatorInvoker = null;
+        }
+        Sidebar.Visibility = _navigatorOpen ? Visibility.Visible : Visibility.Collapsed;
+        FindPane.Visibility = _findPaneOpen ? Visibility.Visible : Visibility.Collapsed;
+        var panelOpen = _navigatorOpen || _findPaneOpen;
+        NavigationColumn.Width = new GridLength(panelOpen && !compact ? 328 : 0);
+        Grid.SetColumn(Sidebar, compact ? 2 : 1);
+        Grid.SetColumnSpan(Sidebar, compact ? 2 : 1);
+        Grid.SetColumn(FindPane, compact ? 2 : 1);
+        Grid.SetColumnSpan(FindPane, compact ? 2 : 1);
+        SyncNavigatorToggles();
+
+        var assistantOpen = WindowsAiPanel.IsUiEnabled && layout.AiOpen;
+        var assistantOverlay = compact && assistantOpen && !_navigatorOpen && !_findPaneOpen;
+        var dockedAssistant = !compact && assistantOpen;
+        var assistantWidth = dockedAssistant ? Math.Min(layout.AiWidth, AssistantWidthLimit) : 0;
+        var documentVisible = !compact || (!panelOpen && !assistantOverlay);
+        DocumentArea.Visibility = documentVisible ? Visibility.Visible : Visibility.Collapsed;
+        if (_reader is { } reader)
+        {
+            reader.Control.IsTabStop = documentVisible && _model.View != "map";
+        }
+        Grid.SetColumn(AiSlot, assistantOverlay ? 2 : 3);
+        Grid.SetColumnSpan(AiSlot, assistantOverlay ? 2 : 1);
+        AiColumn.Width = new GridLength(assistantWidth);
+        AiGrip.Visibility = dockedAssistant ? Visibility.Visible : Visibility.Collapsed;
+        AiSlot.Visibility = assistantOverlay || dockedAssistant ? Visibility.Visible : Visibility.Collapsed;
+        AiButton.Text = T(layout.AiOpen ? "Close assistant" : "Open assistant");
+        Hint(AiButton, layout.AiOpen ? "Close assistant" : "Open assistant");
+        SetSplitGeometry(_dragSourceRatio ?? layout.SourceRatio);
+        if (_loaded && _navigatorOpen && _navigationRefreshPending)
+        {
+            UpdateTree();
+        }
+    }
+
+    /// <summary>Centers the single mode selector, moving it below the native caption at compact widths.</summary>
+    private void PlaceViewSelector()
+    {
+        var width = Shell.ActualWidth;
+        var scale = Shell.XamlRoot?.RasterizationScale ?? 1;
+        var captionGutter = Math.Max(AppWindow.TitleBar.LeftInset, AppWindow.TitleBar.RightInset) / scale;
+        var centerWidth = width - 2 * Math.Max(148, captionGutter + 12);
+        var inline = width >= CompactSidebarBreakpoint && ViewSelection.DesiredSize.Width <= centerWidth;
+        var row = inline ? 0 : 1;
+        if (Grid.GetRow(ViewSelection) != row)
+        {
+            Grid.SetRow(ViewSelection, row);
+        }
+    }
+
+    /// <summary>Passes pointer input through the caption only where the mode selector sits.</summary>
+    private void ViewSelectionLayoutUpdated(object sender, object args)
+    {
+        if (_disposed || ViewSelection.XamlRoot is not { } root)
         {
             return;
         }
+        PlaceViewSelector();
+        var active = Grid.GetRow(ViewSelection) == 0 && ViewSelection.Visibility == Visibility.Visible &&
+            ViewSelection.ActualWidth > 0;
+        RectInt32? region = null;
+        if (active)
+        {
+            var bounds = ViewSelection.TransformToVisual(Shell).TransformBounds(
+                new global::Windows.Foundation.Rect(0, 0, ViewSelection.ActualWidth, ViewSelection.ActualHeight));
+            var scale = root.RasterizationScale;
+            var left = (int)Math.Floor(bounds.Left * scale);
+            var top = (int)Math.Floor(bounds.Top * scale);
+            region = new RectInt32(left, top, (int)Math.Ceiling(bounds.Right * scale) - left,
+                (int)Math.Ceiling(bounds.Bottom * scale) - top);
+        }
+        if (Nullable.Equals(region, _viewSelectorInputRegion))
+        {
+            return;
+        }
+        _viewSelectorInputRegion = region;
+        var input = InputNonClientPointerSource.GetForWindowId(AppWindow.Id);
+        if (region is { } boundsInPixels)
+        {
+            input.SetRegionRects(NonClientRegionKind.Passthrough, [boundsInPixels]);
+        }
+        else
+        {
+            input.ClearRegionRects(NonClientRegionKind.Passthrough);
+        }
+    }
 
-        e.Cancel = true;
+    /// <summary>Indicates that the open-file and open-folder actions occupy the document area.</summary>
+    private bool ShowsWelcome => _model.Document == null && _model.View != "map";
+
+    /// <summary>Uses a full-width navigator or assistant when adjacent content would be too narrow.</summary>
+    private bool IsCompactWorkspace => Shell.ActualWidth > 0 && Shell.ActualWidth < CompactSidebarBreakpoint;
+
+    /// <summary>Bounds the preferred assistant width, which can be displayed narrower in compact windows.</summary>
+    private double AssistantWidthLimit => Shell.ActualWidth > 0 ? Math.Clamp(Shell.ActualWidth * .47, 300, 600) : 600;
+
+    /// <summary>Mirrors the selected navigator tab without treating projected checks as user input.</summary>
+    private void SyncNavigatorToggles()
+    {
+        _syncingNavigatorToggles = true;
         try
         {
-            if (_pending > 0)
-            {
-                await _operations.WaitAsync();
-                _operations.Release();
-            }
-
-            var result = await _view.CoreWebView2.ExecuteScriptAsync("window.markvibe?.canClose?.() ?? true");
-            if (result != "true" &&
-                MessageBox.Show(
-                this,
-                T("Some Markdown, annotations or map changes have not been saved, or an AI request is running. Return to save or stop it. Close and discard unfinished work?"),
-                T("Unsaved changes"),
-                MessageBoxButton.YesNo,
-                MessageBoxImage.Warning
-            ) != MessageBoxResult.Yes)
-            {
-                return;
-            }
-
-            _closing = true;
-            foreach (var request in _requests.Values.ToArray())
-            {
-                request.Cancel();
-            }
-            Close();
+            RailPagesButton.IsChecked = _navigatorOpen && !_outline;
+            RailOutlineButton.IsChecked = _navigatorOpen && _outline;
+            FindButton.IsChecked = _findPaneOpen;
         }
-        catch (Exception)
+        finally
         {
-            if (MessageBox.Show(this, T("Close MarkVibe? Unfinished work may not be saved."), "MarkVibe", MessageBoxButton.YesNo) == MessageBoxResult.Yes)
+            _syncingNavigatorToggles = false;
+        }
+    }
+
+    /// <summary>Closes the transient navigator and optionally restores keyboard focus to the command that opened it.</summary>
+    private bool CloseNavigator(bool restoreFocus = false)
+    {
+        if (!_navigatorOpen)
+        {
+            return false;
+        }
+        var invoker = _navigatorInvoker;
+        _navigatorOpen = false;
+        _navigatorInvoker = null;
+        ApplyGeometry();
+        if (restoreFocus)
+        {
+            invoker?.Focus(FocusState.Programmatic);
+        }
+        return true;
+    }
+
+    /// <summary>Updates localized shell labels after a preference change.</summary>
+    private void UpdateLabels()
+    {
+        OpenFileButton.Text = T("Open file");
+        OpenFolderButton.Text = T("Open folder");
+        SetIconLabel(SettingsButton, "Settings");
+        WindowsUiFont.ApplyTo(OpenMenu);
+        SetIconLabel(OpenMenuButton, "Open");
+        SetIconLabel(RailOutlineButton, "Outline");
+        SetIconLabel(RailPagesButton, "Pages");
+        SetIconLabel(FindButton, "Find in document");
+        SetIconLabel(ShellMenuButton, "More commands");
+        RecentButton.Text = T("Recent");
+        SetIconLabel(AboutButton, "About MarkVibe");
+        ReadButton.Text = T("Read");
+        SourceButton.Text = T("Source");
+        SplitButton.Text = T("Split");
+        SplitSourceLabel.Text = T("Source pane");
+        SplitPreviewLabel.Text = T("Preview");
+        MapButton.Text = T("Map");
+        ExportButton.Text = T("Export");
+        PagesButton.Text = T("Pages");
+        UpdatePageSearchLabels();
+        OutlineButton.Text = T("Outline");
+        Hint(OpenMenuButton, "Open");
+        Hint(RailOutlineButton, "Outline");
+        Hint(RailPagesButton, "Pages");
+        PlaceViewSelector();
+        WorkspaceNamesWarning.Text = T("Some files or folders were skipped because of unsupported or ambiguous names. Rename them and reopen the workspace.");
+        AutomationProperties.SetName(FolderCommandsButton, T("Folder commands"));
+        GoUpFolderMenuItem.Text = T("Go up one folder");
+        RefreshFolderMenuItem.Text = T("Refresh folder");
+        WindowsUiFont.ApplyTo(FolderCommandsMenu);
+        FindTitle.Text = T("Find in document");
+        SetIconLabel(FindQuery, "Find in document");
+        SetIconLabel(FindPreviousButton, "Previous match");
+        SetIconLabel(FindNextButton, "Next match");
+        SetIconLabel(FindCloseButton, "Close");
+        AutomationProperties.SetName(FindResults, T("Search results"));
+        FindEmpty.Text = T("Enter a term to start searching.");
+        WelcomeFileLabel.Text = T("Open file");
+        WelcomeFolderLabel.Text = T("Open folder");
+        AutomationProperties.SetName(WelcomeOpenFile, WelcomeFileLabel.Text);
+        AutomationProperties.SetName(WelcomeOpenFolder, WelcomeFolderLabel.Text);
+        Hint(WelcomeOpenFile, "Open file", "Ctrl+O");
+        Hint(WelcomeOpenFolder, "Open folder", "Ctrl+Shift+O");
+        ResumeButton.Content = T("Reopen last workspace");
+        SetIconLabel(PreviewCloseButton, "Close");
+        SetIconLabel(PreviewOpenButton, "Open document");
+        SetIconLabel(PreviewBackButton, "Back");
+        AiButton.Text = T(_model.Layout.AiOpen ? "Close assistant" : "Open assistant");
+        Hint(ShellMenuButton, "More commands");
+        WindowsUiFont.ApplyTo(ShellMenu);
+        BackButton.Text = T("Back");
+        ForwardButton.Text = T("Forward");
+        Hint(BackButton, "Back", "Alt+←");
+        Hint(ForwardButton, "Forward", "Alt+→");
+        Hint(OpenFileButton, "Open file", "Ctrl+O");
+        Hint(OpenFolderButton, "Open folder", "Ctrl+Shift+O");
+        Hint(FindButton, "Find in document", "Ctrl+F");
+        Hint(SettingsButton, "Settings", "Ctrl+,");
+        Hint(RecentButton, "Recent");
+        Hint(ExportButton, "Export");
+        Hint(AiButton, _model.Layout.AiOpen ? "Close assistant" : "Open assistant", "Ctrl+I");
+        Hint(AboutButton, "About MarkVibe");
+        Hint(ReadButton, "Read Markdown");
+        Hint(SourceButton, "Show Markdown source");
+        Hint(SplitButton, "Source and preview");
+        Hint(MapButton, "Document map");
+        Hint(PagesButton, "Pages");
+        Hint(OutlineButton, "Outline");
+        Hint(FolderCommandsButton, "Folder commands");
+        Hint(GoUpFolderMenuItem, "Go up one folder");
+        Hint(RefreshFolderMenuItem, "Refresh folder");
+        Hint(ResumeButton, "Reopen last workspace");
+        Hint(FindPreviousButton, "Previous match", "Shift+F3");
+        Hint(FindNextButton, "Next match", "F3");
+        Hint(FindCloseButton, "Close", "Esc");
+        Hint(PreviewCloseButton, "Close", "Esc");
+        Hint(PreviewBackButton, "Back", "Alt+←");
+        Hint(PreviewOpenButton, "Open document");
+    }
+
+    /// <summary>Keeps pointer hints and screen-reader help aligned with the active language and shortcut.</summary>
+    private static void Hint(FrameworkElement control, string label, string? shortcut = null)
+    {
+        var description = shortcut == null ? T(label) : $"{T(label)} ({shortcut})";
+        WindowsControlHints.SetDescription(control, description);
+    }
+
+    /// <summary>Gives an icon-only command its localized accessible label.</summary>
+    private static void SetIconLabel(Control command, string label) => AutomationProperties.SetName(command, T(label));
+
+    /// <summary>Mirrors only capabilities, labels and selection from the authoritative model.</summary>
+    private void SyncControls()
+    {
+        var workspace = _model.Workspace;
+        var document = workspace?.Document;
+        var view = _model.View;
+        var hasDocument = document != null;
+        WorkspaceName.Text = workspace?.Info.Name ?? string.Empty;
+        ToolTipService.SetToolTip(WorkspaceName, WorkspaceName.Text);
+        WorkspaceNamesWarning.Visibility = workspace?.Info.SkippedNames == true ? Visibility.Visible : Visibility.Collapsed;
+        Title = hasDocument ? document!.Title + " — MarkVibe" : "MarkVibe";
+        GoUpFolderMenuItem.IsEnabled = workspace is { Info.Capabilities.CanOpenParent: true };
+        RefreshFolderMenuItem.IsEnabled = workspace != null;
+        FolderCommandsButton.IsEnabled = GoUpFolderMenuItem.IsEnabled || RefreshFolderMenuItem.IsEnabled;
+        ReadButton.IsEnabled = hasDocument;
+        SourceButton.IsEnabled = hasDocument;
+        SplitButton.IsEnabled = hasDocument && (Shell.ActualWidth == 0 || Shell.ActualWidth >= 1050);
+        MapButton.IsEnabled = workspace is { InventoryReady: true } && workspace.Catalog.DocumentCount > 0;
+        FindButton.IsEnabled = hasDocument;
+        RailPagesButton.IsEnabled = workspace != null;
+        RailOutlineButton.IsEnabled = hasDocument;
+        ExportButton.IsEnabled = hasDocument;
+        _syncingViewSelector = true;
+        DocumentToolbar.SelectedItem = view switch
+        {
+            "source" => SourceButton,
+            "split" => SplitButton,
+            "map" => MapButton,
+            _ => ReadButton
+        };
+        _syncingViewSelector = false;
+        ViewSelection.Visibility = hasDocument || MapButton.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
+        BackButton.IsEnabled = _model.CanGoBack;
+        ForwardButton.IsEnabled = _model.CanGoForward;
+        ReaderViewport.Visibility = hasDocument || _reader != null ? Visibility.Visible : Visibility.Collapsed;
+        ReaderViewport.Opacity = view == "map" ? 0 : 1;
+        ReaderViewport.IsHitTestVisible = view != "map";
+        if (_reader is { } reader)
+        {
+            // Keep the renderer available for exports while the map owns keyboard input.
+            reader.Control.IsTabStop = DocumentArea.Visibility == Visibility.Visible && view != "map";
+        }
+        SplitLabels.Visibility = SplitChrome.Visibility =
+            hasDocument && view == "split" ? Visibility.Visible : Visibility.Collapsed;
+        MapSlot.Visibility = view == "map" ? Visibility.Visible : Visibility.Collapsed;
+        PreviewBackButton.IsEnabled = _model.CanPreviewBack;
+        if (view != "map")
+        {
+            _map?.SuspendInteractions();
+        }
+        var welcomeVisibility = ShowsWelcome ? Visibility.Visible : Visibility.Collapsed;
+        if (Welcome.Visibility != welcomeVisibility)
+        {
+            Welcome.Visibility = welcomeVisibility;
+            ApplyGeometry();
+        }
+    }
+
+    /// <summary>Refreshes the visible projection when the model publishes catalog indexing progress.</summary>
+    private void CatalogChanged()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+        UpdateTree();
+        SyncControls();
+        // ShowMapAsync refreshes an existing projection when the user returns to it.
+        if (_model.View == "map" && _mapWorkspace == _model.Workspace && _mapWorkspace != null)
+        {
+            _map?.Refresh(_model.Document?.Path);
+            SyncMapReferencePaths();
+        }
+    }
+
+    /// <summary>Keeps pane widths responsive and falls back to Read below the Split breakpoint.</summary>
+    private void ShellSizeChanged(object sender, SizeChangedEventArgs args)
+    {
+        if (!_loaded)
+        {
+            return;
+        }
+        ApplyGeometry();
+        UpdatePreviewPlacement();
+        if (args.NewSize.Width < 1050 && _model.View == "split")
+        {
+            _ = RunAsync(token => SetViewAsync("read", token));
+        }
+        SyncControls();
+    }
+
+    /// <summary>Reports a short status without disturbing the folder breadcrumb.</summary>
+    private void SetStatus(string message) => _alerts.ShowToast(message);
+
+    /// <summary>Flushes the active session after confirming any outstanding workspace draft or map change.</summary>
+    private async void Closing(AppWindow sender, AppWindowClosingEventArgs args)
+    {
+        if (_closeApproved)
+        {
+            return;
+        }
+        args.Cancel = true;
+        if (_closing)
+        {
+            return;
+        }
+        _closing = true;
+        await RunAsync(async token =>
+        {
+            await _dialogs.DismissActiveAsync();
+            if (await ConfirmLeaveWorkspaceAsync(token))
             {
-                _closing = true;
+                await CapturePositionAsync(token);
+                await _model.RememberAsync(token);
+                _closeApproved = true;
                 Close();
             }
-        }
+        });
+        _closing = false;
     }
 
-    /// <summary>Lets an open Settings dialog reread Windows defaults when this app becomes active again.</summary>
-    private void OnActivated(object? sender, EventArgs arguments)
+    /// <summary>Cancels model and renderer work after WinUI closes the window.</summary>
+    private void ClosedWindow(object sender, WindowEventArgs args)
     {
-        if (_initialized && !_closing)
+        _disposed = true;
+        UnwireAlerts();
+        _theme.Changed -= ApplyThemeState;
+        if (_tracksContrastChanges)
         {
-            _view.CoreWebView2.PostWebMessageAsJson(Wire.Encode(new { version = 1, notification = "activated" }));
+            _accessibility.HighContrastChanged -= OnHighContrastChanged;
         }
+        _ai.Changed -= SyncMapReferencePaths;
+        _watcher.Changed -= HandleDiskChange;
+        _pageSearch.ProgressChanged -= UpdatePageSearchStatus;
+        _pageSearch.Completed -= UpdateTree;
+        _documentFind.ResultsChanged -= DisplayFindMatches;
+        _lifetime.Cancel();
+        _reader?.Dispose();
+        _preview?.Dispose();
+        _map?.Dispose();
+        _model.CurrentDocumentChanged -= UpdateBreadcrumb;
+        _model.CatalogChanged -= CatalogChanged;
+        _lifetime.Dispose();
     }
-
-    /// <summary>Reapplies the desktop backdrop after Windows appearance preferences change.</summary>
-    private void UserPreferenceChanged(object sender, UserPreferenceChangedEventArgs e) => Dispatcher.BeginInvoke(() =>
-    {
-        if (!_initialized || _closing)
-        {
-            return;
-        }
-
-        WindowsBackdrop.Apply(this, _view, _dark);
-        _view.CoreWebView2.PostWebMessageAsJson(Wire.Encode(new { version = 1, notification = "appearance" }));
-    });
 }

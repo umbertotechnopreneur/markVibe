@@ -16,6 +16,8 @@
  *
  * VBWR E */
 namespace MarkVibe.Core;
+
+/// <summary>Tracks full document visits and reading positions across workspaces. In-map previews have their own Back action.</summary>
 public sealed class NavigationHistory
 {
     private readonly List<HistoryEntry> _entries = new();
@@ -24,6 +26,13 @@ public sealed class NavigationHistory
     public bool CanBack => _cursor > 0;
     public bool CanForward => _cursor + 1 < _entries.Count;
     public IReadOnlyList<HistoryEntry> Entries => _entries;
+
+    /// <summary>Reads a visit relative to the selected entry without moving the history cursor.</summary>
+    public HistoryEntry? Peek(int offset)
+    {
+        var index = _cursor + offset;
+        return _cursor >= 0 && index >= 0 && index < _entries.Count ? _entries[index] : null;
+    }
 
     /// <summary>Adds a document visit, discards the abandoned forward branch and bounds retained history.</summary>
     public HistoryEntry Push(string workspaceId, string path, string anchor = "")

@@ -9,5 +9,9 @@ its functionality, performance and security. Application code is MIT licensed;
 third-party components and brand assets retain their own notices.
 
 This page describes how the project is developed. Keep the latest delivery in
-[the current summary](.github/tasks/done.md), without a contribution timeline
+[the current summary](.github/tasks/archive.md), without a contribution timeline
 or accumulated build, CI and pull-request records.
+
+The owner directed retirement of the standalone browser frontend. Codex removed
+its dedicated source paths, retained native document rendering and aligned
+distribution with the shared .NET runtime policy.

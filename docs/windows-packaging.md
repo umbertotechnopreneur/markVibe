@@ -1,82 +1,106 @@
 # Windows distribution
 
-`scripts/package-windows.ps1` defaults to self-contained Windows 11 **x64 Release**
-packages. Debug and ARM64 require an explicit selection. The desktop .NET runtime is included; WebView2 uses the installed Evergreen
-Runtime. No SDK, workload, app or certificate is installed by packaging.
+`scripts/package-windows.ps1` defaults to framework-dependent Windows 11 **x64 Release**
+packages. Debug and ARM64 require an explicit selection. The desktop package
+requires a separately installed .NET Runtime 10.0 and includes Windows App SDK application libraries. WebView2 uses the installed Evergreen Runtime.
 
 ## Requested Release or Debug build
 
-Use PowerShell 7, existing Node >=22.12, a stable .NET 10 SDK >=10.0.402 and Windows SDK tools
+```mermaid
+flowchart TB
+    accTitle: Windows package build and local deployment
+    accDescr: One packaging invocation publishes Release x64 source, produces signed packages, and leaves installation and launch to an explicit local step.
+    SRC["Current source<br/>WinUI, Win2D and renderer modules"]
+    PUB["Publish Release x64<br/>Compile and stage app payload"]
+    SIGN["Package and sign<br/>MSIX and bundle"]
+    OUTPUT["Versioned artifacts<br/>Packages and checksums"]
+    INSTALL["Install in Windows<br/>Use the trusted Certum chain"]
+    OPEN["Launch the installed app"]
+    SRC --> PUB --> SIGN --> OUTPUT
+    OUTPUT -->|"Explicit local installation"| INSTALL --> OPEN
+
+    classDef input fill:#dcf0e9,stroke:#20766a,color:#143e38
+    classDef build fill:#e6effb,stroke:#315a92,color:#18334f
+    classDef storage fill:#ece8f7,stroke:#69518f,color:#302347
+    class SRC input
+    class PUB,SIGN,INSTALL,OPEN build
+    class OUTPUT storage
+```
+
+Use PowerShell 7, Node.js 26 with its bundled npm, the .NET 10 SDK selected by [global.json](../global.json) and Windows SDK tools
 `makeappx.exe`/`signtool.exe`. The script discovers tools already installed on the machine.
+The required locked npm and NuGet dependencies must already be present. Obtain
+authorization before installing missing dependencies; for NuGet, the packaging
+script can then be run with `-RestoreDependencies`.
 
 ```powershell
 ./scripts/package-windows.ps1
+# MSIX and bundle only:
+./scripts/package-windows.ps1 -MsixOnly
 # Explicit wider distribution:
 ./scripts/package-windows.ps1 -Configuration Release -Architectures x64,arm64
-# Launch the local Release build after packaging:
-Start-Process ./src/MarkVibe.Windows/bin/Release/net10.0-windows10.0.19041.0/win-x64/MarkVibe.Windows.exe
 ```
 
-Run one requested configuration at a time: each invocation **deletes the repository's
-entire `artifacts/` directory before building**, including previous packages and old
-validation fixtures. The deletion checks the absolute output boundary and removes
-links without following them. Final distribution files remain there; temporary staging
-and private signing material are removed. No Codex output directory is created.
+Each invocation writes to **artifacts/<build-id>/**. It removes the temporary
+work for that invocation when packaging ends. The build ID includes the version,
+configuration and a unique suffix. When the new distribution is ready, newer
+validated builds replace older ones that cover the same package formats and
+architectures for the same signing and identity settings. Signed local builds use
+the owner's official personal Certum certificate in `CurrentUser\My`.
+The signing helper requires its private key and a valid certificate and uses
+Certum's timestamp service. Set `VIBEWARE_RELEASE_CERTIFICATE_THUMBPRINT`
+to select a specific certificate if more than one matches; the value stays local.
 
 `packaging/windows/version.json` stores the last successful four-part version.
 Default packaging increments its final component, across both configurations.
 `-Version 0.1.1.0` selects a greater explicit version. Version metadata advances only
-after packaging succeeds. Build settings include version, configuration and UTC timestamp;
-the About window displays the version and timestamp.
+after packaging succeeds. Build settings include version, configuration and UTC
+timestamp. The About dialog displays the running package or executable version.
 
-Packaged applications also contain `app/build-info.json`. The splash reads this
-before managed startup and shows version/configuration/architecture, the build
-machine's name and its local build date/time, UTC offset and timezone identifier.
-The local date/time text uses the build host's culture and timezone; opening the
-package on another machine does not convert it. Unpackaged development hosts
-without that file omit the metadata instead of inventing compilation facts.
+Packaged applications contain `app/build-info.json` with the configuration,
+architecture and build-host timestamp metadata. The local date and time text
+uses the build host's culture and timezone.
 
-Outputs: portable ZIPs, MSI installers and MSIX files for the selected architectures, one
-MSIX bundle, public development certificate, installation helper, README,
+By default, the script includes portable ZIPs and MSI installers for the selected
+architectures. Both modes produce MSIX files, one MSIX bundle, an
+installation helper for signed builds, README,
 `BUILD-INFO.json` and `SHA256SUMS.txt`. No tests, installation, branch/worktree creation,
-commit or publication are performed by this script. For local Release x64 delivery,
-the owner has authorized closing MarkVibe, discarding unsaved in-app work,
-trusting the generated MarkVibe certificate in LocalMachine/TrustedPeople and
-installing/replacing the Release package without another confirmation. Remove an
-old Debug installation when replacing it. Launch the
-installed app afterward. This does not authorize deleting source documents or
-unrelated data/certificates. Publication remains separate.
+commit or publication are performed by this script. Installation and changes to
+certificate trust require separate owner authorization. Preserve existing
+installations, source documents, user data and certificates.
 Run tests only when the owner explicitly requests them for the current task.
 
-## Install the development bundle
+## Install the signed bundle
 
-Keep the bundle, `MarkVibe-Development.cer` and installation helper together.
-Open PowerShell **as administrator** in that directory and run:
+Keep the bundle and installation helper together. After installation is explicitly
+authorized, run the helper from that directory.
 
 ```powershell
-./Install-MarkVibe.ps1 -TrustDevelopmentCertificate
+./Install-MarkVibe.ps1
 ```
 
-This explicitly trusts the supplied certificate in LocalMachine/TrustedPeople and
-installs the bundle for the current Windows user. Open MarkVibe from Start.
-The bundle chooses x64 or ARM64. Once the certificate is trusted, double-clicking
-the bundle is another installation route. Each build gets a fresh development
-certificate; trust the CER supplied with that build. The private key is not distributed.
+The helper installs the bundle for the current Windows user and does not change
+certificate trust. Windows must trust the Certum chain. Open MarkVibe from Start;
+the bundle chooses x64 or ARM64.
+
+The local MSIX publisher matches the official certificate subject. A different
+publisher changes the Windows package identity, so an installation signed by a
+different publisher is not automatically replaced or removed. The Store identity is
+separate and must use the values reserved in Partner Center.
 See Microsoft's [MSIX signing and certificate trust guidance](https://learn.microsoft.com/en-us/windows/msix/package/sign-msix-package-guide).
 
 ## Markdown file association
 
-The MSIX helper and a full/reduced-UI MSI installation offer to use MarkVibe for
-`.md` and `.markdown`. Choosing **Yes** opens Windows Default apps, where the
-user selects MarkVibe for each extension. **No** keeps the existing defaults.
-The response is remembered per Windows user and distribution, including updates.
-The same choice remains available in Settings, alongside the effective default
-status for each extension, even after answering No during installation.
+MarkVibe offers to handle `.md` and `.markdown` the first time it opens after MSI
+installation or after opening the MSIX directly. The MSIX helper can show the
+same prompt during setup. Use `-SkipFileAssociationPrompt` for an unattended
+helper run.
 
-Double-clicked MSIX installations and quiet MSI installations offer the same
-choice at the first normal app launch. For an unattended MSIX helper run, use
-`-SkipFileAssociationPrompt`. Portable and source builds do not register file
-types or display this request. Repair and uninstall do not display it.
+Choosing **Yes** opens Windows Default apps, where the user selects MarkVibe for
+each extension. **No** keeps the existing defaults. The response is remembered
+per Windows user and distribution, including updates. The choice remains
+available in Settings alongside the effective default for each extension.
+Portable and source builds do not register file types or display this request.
 
 Windows controls the final default selection; the installer only registers an
 available handler. See Microsoft's [Default Apps setup](https://learn.microsoft.com/en-us/windows/apps/develop/launch/launch-default-apps-settings).
@@ -95,15 +119,23 @@ still refer to their original absolute locations.
 The same packaging command creates a real Windows Installer `.msi` for each
 selected architecture, in addition to MSIX and portable. It uses Windows Installer
 COM and the existing Windows `makecab.exe`; no additional packaging tool or EULA
-acceptance is required. The MSI includes the self-contained app and licenses,
+acceptance is required. The MSI includes the framework-dependent app and licenses,
 installs for the current user under LocalAppData, and creates a Start menu shortcut.
 WebView2 Runtime remains a prerequisite. It is not installed by the MSI.
+
+Double-click the MSI to start installation. The progress window shows MarkVibe,
+the application version, the per-user installation scope and **Cancel**. When
+the installation succeeds, the full installer shows **Installation completed
+successfully**. Select **Finish** to close it. If the matching .NET 10 runtime is
+missing, use the link in the installer to open the Microsoft download page.
+Install the runtime, then reopen the MSI. Basic and silent modes verify the same
+prerequisite.
 
 Debug/Release and x64/ARM64 have separate stable upgrade identities. The MSI
 compares three version fields, so application version `major.minor.build.revision`
 maps to `major.minor.(build * 1000 + revision)`; for example, `0.1.0.23` becomes
 `0.1.23`. Packaging rejects revisions above 999 or values beyond MSI's numeric
-limits before cleaning artifacts. The four-part app version remains in build
+limits before packaging. The four-part app version remains in build
 metadata and the application's About window.
 
 Open the MSI normally or use Windows Installer's standard command line:
@@ -114,40 +146,39 @@ msiexec.exe /i "MarkVibe-<version>-release-win-x64.msi"
 
 MSI upgrades replace the same channel/architecture; uninstall removes installed
 payload files and shortcuts, retaining the separate user profile and source
-documents. MSI and MSIX are separate products and can coexist. Local Release x64
-delivery on this workstation continues to replace the existing MSIX; generating
-an MSI does not establish its installation, upgrade or uninstall acceptance.
-Do not install a second distribution implicitly.
+documents. MSI and MSIX have separate registrations and can coexist. An upgrade
+applies to the installation format selected for that delivery.
 
 The native authoring script and table definitions live under `packaging/windows/`.
 Keep component identities stable across upgrades and never add wildcard deletion
 of user data to the uninstall tables.
 
-The visible desktop browser uses the standard HWND-hosted `WebView2` with opaque
-browser, WPF and native client backgrounds. Native Acrylic is unavailable and
-Settings explains why; the saved preference is retained. All application dialogs,
-menus and tooltips live inside the browser, so they do not need WPF-over-browser
-composition. The isolated PDF host remains hidden with its existing boundaries.
+The separately installed **Microsoft .NET Runtime 10.0**, matching the package
+architecture, is required. Obtain it from the [official .NET runtime download](https://dotnet.microsoft.com/en-us/download/dotnet/10.0/runtime).
+Windows App SDK application libraries remain bundled; .NET itself is not bundled.
+The installation helper reports missing runtime prerequisites before installation.
 
-`WebView2CompositionControl` adds a graphics-capture step and can have lower
-frame rates than standard hosting; see Microsoft's
-[composition-control specification](https://github.com/MicrosoftEdge/WebView2Feedback/blob/main/specs/WPF_WebView2CompositionControl.md).
-In-app modal blur remains a separate browser effect.
-The Windows project targets `net10.0-windows10.0.19041.0` and pins the existing
-Windows SDK .NET reference pack `10.0.19041.57`. A bare `net10.0-windows` target
-defaults to Windows 7 APIs. Keep the explicit Windows target and MSIX's Windows 11 minimum.
+The payload contains the WinUI 3 executable and its compiled XAML resource index,
+the Win2D map, and the local WebView2 document renderer with Monaco's worker and
+the Mermaid frame. Packaging also places the app PRI at the MSIX resource index
+path. The desktop project targets `net10.0-windows10.0.19041.0` and pins Windows SDK
+reference pack `10.0.19041.57`. Keep the explicit desktop target and the Windows 11
+minimum in the MSIX manifest.
 
 ## GitHub and Microsoft Store
 
-The manual `windows-packages.yml` workflow accepts configuration and four-part
-version, builds both architectures on one Windows runner, and uploads `artifacts/*`.
+The manual `package-windows.yml` workflow currently passes `-Unsigned`, which
+the packaging script rejects. The workflow cannot produce packages until an
+authorized signing procedure is configured for its Windows runner.
 It contains no test or automatic-release step. Branch/worktree creation and publishing
 remain separate, explicitly authorized operations.
 
 For a future Store submission, use Partner Center's reserved package identity and
-publisher. The local development identity is configurable through `-IdentityName`
-and `-Publisher`; `-Unsigned` prepares files for later signing. Store distribution is
-signed by Microsoft. See [manual desktop MSIX components](https://learn.microsoft.com/en-us/windows/msix/desktop/desktop-to-uwp-manual-conversion).
+publisher. The local package identity is configurable through `-IdentityName`;
+for signed packages `-Publisher` must match the official certificate subject.
+Store distribution is signed by Microsoft. An unsigned Store preparation and
+its reserved identity need a separate authorized procedure; this packaging
+script does not produce it. See [manual desktop MSIX components](https://learn.microsoft.com/en-us/windows/msix/desktop/desktop-to-uwp-manual-conversion).
 
 Installer acceptance means explicitly installing the generated package and trying
 the app. Packaging success is not an installation result. Automated test execution

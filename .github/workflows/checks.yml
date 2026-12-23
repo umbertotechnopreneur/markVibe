@@ -14,6 +14,10 @@ on:
         options: [Rapida, RapidaLinux, RapidaTutte, InterfacciaWindows, Completa]
         default: Rapida
         required: true
+      install_dependencies:
+        description: Install npm dependencies on the runner when explicitly authorized
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -34,19 +38,17 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
-          node-version: '24'
+          node-version: '26'
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
         with:
           global-json-file: global.json
+      - name: Install npm dependencies when authorized
+        if: inputs.install_dependencies
+        shell: pwsh
+        run: ./scripts/prepare-client.ps1 -DependenciesOnly -InstallDependencies
       - name: Verify documents and local contracts
         shell: pwsh
         run: ./scripts/check.ps1 -Profile Rapida
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: vibe--checks--${{ matrix.os == 'windows-2025' && 'windows' || 'linux' }}--rapida--${{ github.sha }}
-          path: artifacts/checks/
-          if-no-files-found: error
-          retention-days: 14
   interface:
     if: inputs.profile == 'InterfacciaWindows' || inputs.profile == 'Completa'
     runs-on: windows-2025
@@ -57,47 +59,16 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
-          node-version: '24'
+          node-version: '26'
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
         with:
           global-json-file: global.json
+      - name: Install npm dependencies when authorized
+        if: inputs.install_dependencies
+        shell: pwsh
+        run: ./scripts/prepare-client.ps1 -DependenciesOnly -InstallDependencies
       - name: Verify the selected interface profile
         shell: pwsh
         env:
           MARKVIBE_CHECK_PROFILE: ${{ inputs.profile }}
         run: ./scripts/check.ps1 -Profile $env:MARKVIBE_CHECK_PROFILE
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: vibe--checks--windows--${{ (inputs.profile == 'Completa' && 'completa' || 'interfacciawindows') }}--${{ github.sha }}
-          path: artifacts/checks/
-          if-no-files-found: error
-          retention-days: 14
-
-  retain-artifacts:
-    needs: [quick, interface]
-    if: ${{ !cancelled() && (needs.quick.result == 'success' || needs.interface.result == 'success') }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      actions: write
-      contents: read
-    concurrency:
-      group: artifact-retention-${{ github.repository }}
-      cancel-in-progress: false
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Retain the latest successful reports from this profile
-        env:
-          GH_TOKEN: ${{ github.token }}
-          CHECK_PROFILE: ${{ inputs.profile }}
-        run: |
-          case "$CHECK_PROFILE" in
-            Rapida) expected="vibe--checks--windows--rapida--$GITHUB_SHA" ;;
-            RapidaLinux) expected="vibe--checks--linux--rapida--$GITHUB_SHA" ;;
-            RapidaTutte) expected="vibe--checks--windows--rapida--$GITHUB_SHA vibe--checks--linux--rapida--$GITHUB_SHA" ;;
-            InterfacciaWindows|Completa) expected="vibe--checks--windows--${CHECK_PROFILE,,}--$GITHUB_SHA" ;;
-            *) exit 1 ;;
-          esac
-          EXPECTED_ARTIFACT_NAMES="$expected" python3 .github/scripts/retain_artifacts.py

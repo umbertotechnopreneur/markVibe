@@ -1,0 +1,30 @@
+<!-- VBWR B
+
+  Project: MarkVibe
+  Repository: https://github.com/umbertotechnopreneur/MarkVibe
+  Creator: Umberto Giacobbi | https://umbertogiacobbi.biz
+
+  VibeWare: Human intent, AI execution, and plenty of tokens
+  Manifesto: https://umbertogiacobbi.biz/vibeware/manifesto
+
+  Modified with AI: OpenAI Codex; attribution header added; 2026-10-11
+  Human guidance: Umberto Giacobbi; repository readability rules and MIT licensing
+  Evidence: AI-DEVELOPMENT-DISCLOSURE.md; .github/tasks/archive.md
+
+  Copyright (c) 2026 Umberto Giacobbi
+  License: MIT (see LICENSE)
+
+VBWR E -->
+
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <path fill="none" stroke="#7771EE" stroke-width="5.6" stroke-linecap="round" stroke-linejoin="round"
+        d="M 5,47
+           C 12,45 17,34 21,24
+           C 25,14 34,10 30,24
+           C 28,31 25,38 23,45
+           C 29,35 36,17 42,17
+           C 49,17 41,37 38,44
+           C 44,34 51,22 56,23
+           C 62,24 49,44 52,47
+           C 54,49 57,47 60,44" />
+</svg>

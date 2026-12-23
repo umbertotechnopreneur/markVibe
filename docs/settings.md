@@ -1,117 +1,75 @@
 # Settings and workspace resumption
 
-Settings are managed by the C# `Preferences` record and the OpenSilver dialog.
-JavaScript validates the persistence boundary and adapts browser storage, media
-queries and library APIs.
+C# `Preferences` owns settings. The native WinUI dialog updates validated values
+and the desktop model publishes renderer appearance snapshots. Settings are stored
+in `desktop-settings.json` under `%LOCALAPPDATA%\MarkVibe\Windows`, or the
+portable `data/` directory. WebView2 owns only its renderer profile.
 
-## Available preferences
+Settings has three categories. Appearance groups the theme, graph palette,
+fonts, Acrylic and language. Document groups reading, workspace and file
+association settings. AI groups providers and connection tests. Appearance and
+Document use two columns when there is room and a single scrolling column in a
+narrow window. All three tabs use the same viewport at a given window size.
+Save errors, Reset and Close stay outside the scrolling content.
 
-| Preference | Default | Behavior |
-| --- | --- | --- |
-| Appearance | System | Light/Dark override, or live system color-scheme changes |
-| Language | System | Apply the system language or an available translation immediately |
-| UI font | System default | Use a supported monospace family installed on Windows, without changing document/editor fonts |
-| Acrylic | On | Retained preference; unavailable in the opaque Windows host for rendering stability |
-| Document presentation | Technical | Technical, Editorial or Compact reading |
-| Light/dark document themes | MarkVibe | Select independent reader themes for the two appearances |
-| Light/dark code themes | Automatic | Follow the selected reader theme or choose a code theme |
-| Underline hyperlinks | On | Subtle dotted underlines spaced below the text, following the link color; turn off to hide them in the reader and exports |
-| Reading size | 100% | Toolbar zoom, clamped to 80–150% |
-| Lightweight source | Off | Prefer the selectable read-only fallback over Monaco |
-| Remember last workspace | On | Retain workspace identity, relative document path, anchor and source-based position |
-| AI connection | OpenAI API key | Persist the radio choice between API key and Windows Codex CLI; no automatic fallback |
+The sidebar has two searches. Pages searches the Markdown contents of the
+workspace, shows progress and keeps matching files in their folder hierarchy.
+Outline searches the open document. Select an excerpt or use the previous and
+next controls to move the highlight in the reader or source view.
 
-Reset preferences restores these defaults. The panel fits small viewports and scrolls internally. Preferences survive reload when browser storage is available. Storage failure keeps the app usable for that session and reports a message after a preference change.
+| Setting | Purpose |
+| --- | --- |
+| Appearance and language | System, light/dark and available translations |
+| UI font | Native application typeface |
+| Graph font | Independent typeface for graph labels and cards |
+| Document font | Reader and export typeface, with the active document theme as the default |
+| Map colors | Ten graph palettes with light and dark variants |
+| Acrylic map surfaces | Optional material for the graph, toolbar and inspector |
+| Document presentation and themes | Technical, Editorial or Compact; independent light/dark document and code choices |
+| Hyperlink underline and reading size | Reader/export link decoration and bounded reading scale |
+| Recognize Markdown paths | Ctrl-click an inline-code path to open a Markdown document in the current workspace. Enabled by default. |
+| Show source as plain text | Read and copy Markdown without syntax highlighting |
+| Reopen the last document | Open the last workspace and document at the previous reading position |
+| AI provider | Choose OpenAI API key, OpenRouter or Windows Codex CLI |
 
-Each AI connection has its own **Test** action and an explicit success/failure
-dialog. API testing checks model-list access with the entered or saved key; a
-successful candidate replaces the saved key. Codex CLI testing makes a short
-synthetic request using the existing CLI login on Windows. Neither test sends an
-open document. The CLI probe can consume account usage; its presence/login status
-alone is not a remote test. See [AI connection details](ai-editing.md).
+Folder reader choices can override the global document font and other reader
+appearance settings without writing into the source folder. The font catalog
+is `src/MarkVibe.Core/Presentation/ui-fonts.json`. Windows offers its installed
+families, including supported Nerd Font Mono variants. Each font name appears
+in its own typeface in the list and in the selected field.
 
-The Windows dialog includes **Open Markdown files with MarkVibe**. A check mark
-shows when this installation is the effective default for `.md` or `.markdown`;
-each extension is queried separately. **Use MarkVibe for Markdown files** opens
-Windows Default apps for confirmation and remains available after declining the
-installation offer. Status refreshes when you return to MarkVibe. Unknown status
-is labeled explicitly; portable/source copies cannot configure an installed handler.
-This Windows choice is separate from Reset preferences.
+The Markdown reader starts with **Ivory** paper, with a darker version for dark mode.
+Choose **Paper** beside the zoom controls to preview ten textures in the
+native gallery. **Apply paper** saves the choice for this workspace. Choose **Theme
+background** for a plain reading surface. Contrast themes use the system
+background for legibility.
 
-## Coordinated theme application
+WinUI uses the Windows accent for selections, menu icons and active resize handles.
+The toolbar uses a light wash of that accent over a solid surface matched to
+the current theme. The Pages and Outline sidebar and the entire status bar
+expose one thin Windows desktop Acrylic backdrop. The reader has one 16 DIP
+corner at the lower left. In Split view it follows the reader when the divider
+moves. Monaco keeps square corners.
+The native graph follows the shell's light or dark appearance and respects
+system motion settings. Acrylic on the map is off by default and falls back
+to solid fills when Windows disables transparency. The model sends document
+and code themes to WebView2. Settings,
+About and confirmation dialogs are native WinUI surfaces.
 
-`App.xaml` installs the official `OpenSilver.Themes.Modern` theme through `Application.Theme`, as shown in the [OpenSilver documentation](https://doc.opensilver.net/documentation/how-to-topics/theme-handling.html). Its LightPalette and DarkPalette use MarkVibe's shell colors. Changing appearance selects `ModernTheme.CurrentPalette`, updates shell brushes, publishes CSS variables to DOM hosts, selects Monaco's `vs`/`vs-dark`, and renders Mermaid using the matching palette. The map and highlighted code inherit the same appearance. Existing source mappings preserve the reading location during presentation changes.
+Windows reopens the remembered local workspace when permitted and accessible.
+`--open` takes precedence. Disabling remembering clears local session metadata;
+source files and map sidecars remain intact. Reset restores preference defaults.
 
-Control templates remain supplied by Modern Theme. App-specific styles adjust control properties. Selected sidebar text inherits the theme's selected foreground so contrast follows both palettes. Generation checks prevent older asynchronous appearance work from replacing newer preferences.
+The Markdown association action opens Windows Default apps. Effective status is
+queried separately for `.md` and `.markdown`; portable/source copies cannot register
+an installed handler. This action remains available after declining installation setup.
 
-ComboBox, CheckBox and PasswordBox captions use the same mutable brushes as the
-shell, including popup entries and validation errors. Changing appearance updates
-already-open settings controls without recreating the dialog.
+Both API-key fields mask the credential. **Test OpenAI key** sends a short
+diagnostic prompt through Responses and saves the candidate after a completed
+reply. **Verify OpenRouter key** checks the credential with OpenRouter and saves
+it after the check succeeds. Codex Test uses a synthetic CLI request. The OpenAI
+and Codex tests can consume account usage. All verification actions run
+independently of the conversation and document. Opening the assistant can load
+available models. [AI editing](ai-editing.md) · [Security](security.md)
 
-## Versioned local persistence
-
-`localStorage["markvibe.preferences"]` stores `{ "version": 1, "values": { ... } }`. Only this envelope is supported; the earlier flat object is no longer migrated. Unknown values are discarded or normalized, and malformed JSON or unsupported versions recover to defaults. C# validates allowed appearance/style values and zoom limits. Browser validation remains a separate untrusted-storage boundary.
-
-`markvibe.lastWorkspace` stores version, provider mode, display name and workspace identity. `markvibe.lastDocument` stores the history entry and reading position. Markdown content and assets are not stored in these entries. Connected directory handles use IndexedDB's existing `markvibe-folders` store.
-
-`markvibe.layout` separately stores the AI pane's open state and width, folder-pane
-visibility and width, source/preview ratio and map-inspector width. The AI pane
-starts closed when no layout is saved. Standard splitter gestures save their
-completed geometry; temporary window constraints do not replace the preferred
-sizes. C# and the storage boundary validate the versioned layout envelope.
-
-These settings are scoped to the browser origin/profile. Clearing site data, private browsing, quota pressure or using a different origin can remove them. Browser pickers do not reveal an absolute OS path; the remembered path is relative to the workspace. Windows uses a persistent WebView2 profile and a separate native session under `%LOCALAPPDATA%\MarkVibe\Windows`. Its session stores the user-selected root plus relative document/anchor/position, without Markdown content.
-
-## Restart behavior
-
-- The sample workspace reopens its last page, anchor and reading position automatically.
-- Windows automatically reopens the last granted local folder/document. Missing or inaccessible paths present a reopening action. `--open` takes precedence over the remembered document.
-- A remembered connected folder reopens automatically only when `queryPermission({mode:"read"})` is already granted. Startup does not call `requestPermission`. If permission is unavailable, the app shows the last page/path and an explicit reopening action.
-- Selected files, imported folders and ZIPs show “Continue where you left off.” Choose the workspace again to regain access. A stable identity based on provider mode, name and normalized entry paths restores the selected document and position after that selection.
-- A different selected workspace opens its own initial page. Imported identities cannot distinguish two different folders with the same name and identical entry paths; browsers do not provide their absolute paths.
-- Disabling remembering removes saved document/workspace entries and the persisted directory handle. The current open workspace remains readable. Navigation no longer saves it; restarting returns to the sample. Resetting preferences enables remembering again.
-
-The reader stores block identity, fraction and source line, rather than a percentage of total page height. Scroll, navigation, browser history, pagehide and hidden-page transitions retain the useful position. Imported document contents must still be reselected after a restart.
-
-## Extending settings
-
-Add a defaulted field to `Preferences`, validate it, bind a control in the existing dialog, and explicitly apply it to the relevant adapter. Extend the storage boundary's whitelist; an incompatible prerelease change can reject the older envelope rather than adding a migration layer. Keep persistence behind adapters. Current-page export buttons are actions, not persisted preferences: they preserve the selected reading style and use a light export palette. Native destinations are selected with OS save dialogs.
-
-The supported UI families are defined once in
-`src/MarkVibe.Core/Presentation/ui-fonts.json`, consumed by Core and the browser
-boundary. Windows filters this catalog against installed families; no fonts are
-installed or downloaded. Other browser hosts retain the system UI font. `UiTree`
-shares traversal of declared controls, including UserControl content, while
-typography leaves document DOM and theme glyph internals alone. Explicit raw
-markers prevent document titles and folder names from being treated as UI labels
-when the language changes.
-
-Interface body text uses Semilight (350); headings and selected controls use
-Medium (500). Applying preferences repeatedly retains these weights. The declared
-UI traversal preserves caption bindings and leaves document/editor font weights
-under their own presentation settings.
-
-## OpenAI connection
-
-The key card displays saved/unavailable status and accepts a masked replacement.
-Leaving the field blank keeps the saved key. **Validate and save** verifies a
-typed candidate against the model-list endpoint before replacing the stored key;
-the check sends no documents and generates no text. Windows stores the accepted
-key in the user environment; the browser discloses its unencrypted localStorage.
-Normal startup automatically loads the model list when a saved key is configured.
-See [security boundaries](security.md) for that network behavior and the isolated
-native smoke profile, which does not read credentials or call OpenAI.
-
-OpenAI uses an ordinary flat settings section, with a masked key field, plain
-connection status and inline validation feedback. It has no enclosing card or
-status badge. The fields and text align with the other preference sections.
-
-Settings, About and confirmation dialogs use a shared frosted surface with a
-300-millisecond blur transition on the full-window modal backdrop. Styling targets
-the stable `DialogBackdrop` template element because OpenSilver replaces classes
-assigned during initial Loaded callbacks. Its nested native `Overlay` provides
-the tint; the portal stays opaque and unfiltered. The content surface animates
-separately and remains sharp. Reduced-motion preferences skip the delayed close.
-Local inspection of Debug x64 0.1.0.16 confirmed 16 px blur while Settings remained
-open and live caption colors through light/dark/light changes. This is focused UI
-inspection, not full application acceptance or an automated test-suite result.
+The retired browser application's localStorage is not read, migrated or removed.

@@ -17,19 +17,18 @@
 ## Project Structure & Module Organization
 
 - `src/MarkVibe.Core/`: Markdown model, navigation, catalog and ink state.
-- `src/MarkVibe/`: OpenSilver C#/XAML shell, Modern Theme, About and DOM hosts.
-- `src/MarkVibe.Browser/`: WebAssembly bootstrap and local `wwwroot/` assets.
 - `src/MarkVibe.Native/`: contained files, atomic sidecars and session persistence.
-- `src/MarkVibe.Windows/`: WPF/WebView2, native pickers and direct PDF saving.
-- `client/`: browser providers, sanitization, Monaco, Mermaid and rendering.
+- `src/MarkVibe.Windows/`: WinUI 3 shell, Win2D map, WebView2 reader and native pickers.
+- `client/`: WebView2 sanitization, Monaco, Mermaid and rendering.
+- `shared/`: project-contained diagnostics and memory-protection sources.
 - `packaging/windows/` and `scripts/`: versioned MSIX, MSI and portable packaging.
 - `tests/`, `schemas/`, `docs/`: checks, ink contract and architecture.
 
-C# owns state and parsing. Never edit generated `wwwroot/js/`, `bin/` or `obj/`.
+C# owns state and parsing. Never edit generated bundles, `bin/` or `obj/`.
 
 ## Build, Test, and Development Commands
 
-Use the latest installed stable .NET 10 SDK (minimum **10.0.402**), Node **>=22.12** and execution authorization:
+Use the stable .NET 10 SDK selected by `global.json`, Node 26 and execution authorization:
 
 A requested local desktop MSIX delivery uses **Release, x64 only**, followed by
 launching the newly installed desktop app. This delivery profile is separate
@@ -38,14 +37,9 @@ for a real MSI also includes the Windows Installer artifact; do not call MSIX an
 MSI or silently replace an installed distribution with a second installer type. The owner
 confirmed x64 rather than 32-bit x86 and retired the installed Debug version.
 Do not install Debug or deliver ARM64 or x86 packages unless explicitly requested.
-For local Release x64 delivery, the owner has explicitly authorized closing
-all MarkVibe instances, discarding unsaved in-app work, trusting the generated
-MarkVibe development certificate in `LocalMachine/TrustedPeople`, and installing
-or replacing the Release package without another confirmation. Remove the previous
-MarkVibe package if replacement requires it; do not delete source documents or
-unrelated applications, data or certificates. Remove an old Debug installation
-when replacing it. Launch the installed Release app after delivery. Publication
-still requires explicit authorization.
+Ask for explicit authorization before installing or reinstalling software or changing
+certificate trust. Preserve source documents, application data, unrelated software
+and certificates. Publication requires separate explicit authorization.
 Run tests only when explicitly requested for the current task.
 
 ```powershell
@@ -53,21 +47,18 @@ npm ci --ignore-scripts --no-audit --no-fund
 npm run bundle
 dotnet restore MarkVibe.slnx --locked-mode
 dotnet build MarkVibe.slnx --no-restore -c Release
-dotnet run --project src/MarkVibe.Browser --no-build -c Release --launch-profile MarkVibe
 dotnet run --project src/MarkVibe.Windows --no-build -c Release
 ./scripts/package-windows.ps1
 # Explicit wider distribution only:
 ./scripts/package-windows.ps1 -Configuration Release -Architectures x64,arm64
 ```
 
-`MarkVibe.sln` is the Visual Studio entry point; `.slnx` retains the same seven
-projects for named command-line builds. Keep their project lists aligned. Shared
-launch profiles start Desktop or Browser separately. Build compiles the check
-projects but never executes them. Visual Studio prepares stale client assets before
-the existing bundle guard; preserve design-time and command-line behavior. See
-`docs/visual-studio.md` for native versus WebAssembly debugger ownership.
+`MarkVibe.sln` is the Visual Studio entry point; keep its project list aligned
+with `.slnx`. Build compiles the check projects but never executes them. Visual
+Studio prepares stale client assets before the existing bundle guard; preserve
+design-time and command-line behavior. See `docs/visual-studio.md`.
 
-Packaging defaults to x64 Release, cleans repository `artifacts/`, increments the package version and creates MSIX, a bundle, MSI installers and portable ZIPs for the selected architectures. It runs no tests and does not launch the app itself. For a direct preview, use `src/MarkVibe.Windows/bin/Release/net10.0-windows10.0.19041.0/win-x64/MarkVibe.Windows.exe`; local Release delivery ends with the installed app running. Outputs and temporary packaging files stay in repository `artifacts/`; never create them in Codex directories.
+Packaging defaults to x64 Release, increments the package version and creates MSIX, a bundle, MSI installers and portable ZIPs for the selected architectures. It runs no tests and does not launch the app itself. Outputs and temporary packaging files stay in repository `artifacts/`; retain prior deliverables until their replacements are ready.
 
 ## VibeWare identity and publication
 
@@ -90,8 +81,12 @@ the initiative; its creator and copyright holder is **Umberto Giacobbi**.
   does not establish performance, security, test results or third-party rights.
 - Product data handling belongs in this repository. Shared Terms/Privacy pages,
   code licenses, local signing and Microsoft Store identity remain distinct.
+- Sign local Windows builds and installers with the owner's official personal
+  Certum certificate, including Debug builds.
+  The local MSIX publisher must match that certificate's subject; if the certificate
+  or private key is unavailable, report the blocker without changing trust.
 - Partner Center identity is not yet available. Current MSIX delivery is local
-  Release x64 with a local development certificate. A Store package requires its real Name, Publisher and display name,
+  Release x64. A Store package requires its real Name, Publisher and display name,
   an explicitly requested Store configuration/version and separate publication
   authorization; see `docs/windows-store.md`.
 
@@ -137,7 +132,7 @@ readers; minimizing line count is not a goal.
 
 ## Testing Guidelines
 
-**Run tests only when the user explicitly requests them for the current task.** Earlier approvals do not override this. Suggest relevant checks without running them. Authorized options: core/native executable checks, `npm run test:client`, `test:browser`, `test:windows`. Use descriptive behavior names and synthetic fixtures; no coverage percentage is required. Local Release x64 app/certificate installation is already authorized as described above; installation success does not establish functional acceptance.
+**Run tests only when the user explicitly requests them for the current task.** Earlier approvals do not override this. Relevant options include core/native executable checks and client or Windows checks. Use descriptive behavior names and synthetic fixtures. Installation requires explicit authorization and does not establish functional acceptance.
 
 The owner performs GUI acceptance. Do not drive the mouse or keyboard, focus,
 maximize or move windows, capture the desktop, or run interactive app checks

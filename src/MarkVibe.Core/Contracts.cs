@@ -41,7 +41,7 @@ public static class Limits
     public const int CachedDocuments = 3;
 }
 
-/// <summary>Serializes the shared camel-case JSON contract used by managed, browser and native adapters.</summary>
+/// <summary>Serializes the shared camel-case JSON contract used by managed models and native document renderers.</summary>
 public static class Wire
 {
     public static readonly JsonSerializerOptions Options = new()
@@ -49,7 +49,7 @@ public static class Wire
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         PropertyNameCaseInsensitive = true
     };
-    /// <summary>Serializes a value using the shared camel-case browser and native wire contract.</summary>
+    /// <summary>Serializes a value using the shared camel-case managed and renderer wire contract.</summary>
     public static string Encode<T>(T value)
     {
         return JsonSerializer.Serialize(value, Options);
@@ -59,7 +59,7 @@ public static class Wire
     public static T Decode<T>(string value)
     {
         var decoded = JsonSerializer.Deserialize<T>(value, Options);
-        return decoded ?? throw new InvalidDataException("The browser returned an empty response.");
+        return decoded ?? throw new InvalidDataException("The renderer returned an empty response.");
     }
 }
 
@@ -80,7 +80,8 @@ public sealed record WorkspaceInfo(
     string Name,
     string Mode,
     WorkspaceCapabilities Capabilities,
-    bool SkippedNames = false
+    bool SkippedNames = false,
+    string? InitialDocumentPath = null
 );
 
 /// <summary>Describes a canonical workspace resource before its content is read.</summary>
@@ -112,7 +113,7 @@ public sealed record Preferences(
     bool SimpleSource = false,
     bool RememberLastDocument = true,
     string Language = "system",
-    bool Acrylic = true,
+    bool Acrylic = false,
     string LightDocumentTheme = "markvibe",
     string DarkDocumentTheme = "markvibe",
     string LightCodeTheme = "auto",
@@ -120,7 +121,14 @@ public sealed record Preferences(
     string UiFont = "system",
     string AiProvider = AiProviders.ApiKey,
     bool UnderlineLinks = true,
-    string DocumentFont = "system"
+    string DocumentFont = "system",
+    string GraphFont = "system",
+    string GraphPalette = "system",
+    string Paper = ReaderPaper.Default,
+    bool RecognizeMarkdownPaths = true,
+    string WindowMaterial = WindowBackground.ThemeMaterial,
+    string WindowTint = WindowBackground.NoTint,
+    int WindowTintOpacity = WindowBackground.DefaultOpacity
 )
 {
     /// <summary>Returns preferences with supported choices and bounded zoom while retaining the existing defaults.</summary>
@@ -136,6 +144,12 @@ public sealed record Preferences(
         DarkCodeTheme = ReaderThemes.CodeId(DarkCodeTheme, "dark"),
         UiFont = UiFontCatalog.Normalize(UiFont),
         DocumentFont = UiFontCatalog.Normalize(DocumentFont),
+        Paper = ReaderPaper.Normalize(Paper),
+        WindowMaterial = WindowBackground.NormalizeMaterial(WindowMaterial),
+        WindowTint = WindowBackground.NormalizeTint(WindowTint),
+        WindowTintOpacity = WindowBackground.NormalizeOpacity(WindowTintOpacity),
+        GraphFont = UiFontCatalog.Normalize(GraphFont),
+        GraphPalette = GraphThemeCatalog.Normalize(GraphPalette),
         AiProvider = AiProviders.Normalize(AiProvider)
     };
 }
@@ -147,7 +161,8 @@ public sealed record ReaderAppearance(
     string LightCodeTheme,
     string DarkCodeTheme,
     bool UnderlineLinks,
-    string DocumentFont
+    string DocumentFont,
+    string Paper
 )
 {
     /// <summary>Captures a folder's effective reader choices without copying unrelated global settings.</summary>
@@ -157,7 +172,8 @@ public sealed record ReaderAppearance(
         preferences.LightCodeTheme,
         preferences.DarkCodeTheme,
         preferences.UnderlineLinks,
-        preferences.DocumentFont);
+        preferences.DocumentFont,
+        preferences.Paper);
 
     /// <summary>Applies folder choices while retaining the global language, shell appearance and provider.</summary>
     public Preferences ApplyTo(Preferences preferences) => (preferences with
@@ -167,7 +183,8 @@ public sealed record ReaderAppearance(
         LightCodeTheme = LightCodeTheme,
         DarkCodeTheme = DarkCodeTheme,
         UnderlineLinks = UnderlineLinks,
-        DocumentFont = DocumentFont
+        DocumentFont = DocumentFont,
+        Paper = Paper
     }).Validated();
 }
 
@@ -186,15 +203,6 @@ public interface IWorkspaceProvider : IAsyncDisposable
     Task ReleaseAssetsAsync(string owner);
     /// <summary>Refreshes the provider's workspace view with cancellation.</summary>
     Task RefreshAsync(CancellationToken cancellationToken);
-}
-
-/// <summary>Exchanges cancellable JSON operations and application events with the browser adapter.</summary>
-public interface IBrowserRuntime : IAsyncDisposable
-{
-    /// <summary>Invokes a browser operation with JSON arguments and cancellable response handling.</summary>
-    Task<string> CallAsync(string operation, string arguments = "{}", CancellationToken cancellationToken = default);
-    /// <summary>Registers the asynchronous receiver for browser-originated application events.</summary>
-    void OnEvent(Func<string, Task> handler);
 }
 
 /// <summary>Carries an application error code and safe explanation across provider and presentation boundaries.</summary>

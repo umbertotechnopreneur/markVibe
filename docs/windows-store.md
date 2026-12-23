@@ -18,9 +18,9 @@ VBWR E -->
 
 # Future Microsoft Store distribution
 
-The current MSIX is a **local development package**, signed with the generated
-MarkVibe development certificate. It can be installed locally after trusting that
-certificate. The current package identity is not evidence of a reserved Microsoft
+The current MSIX is a **local package**, signed with the owner's official personal
+Certum certificate. Windows must trust the certificate chain before installation.
+The current package identity is not evidence of a reserved Microsoft
 Store product, and no Store submission or publication has been performed.
 
 Before preparing a Store package, reserve the product in Partner Center and copy
@@ -40,8 +40,7 @@ guidance reserves the fourth version component as zero and requires a nonzero
 first component; the local `0.1.0.x` development sequence should not be reused as
 a Store version. See Microsoft's [package requirements](https://learn.microsoft.com/windows/apps/publish/publish-your-app/msix/app-package-requirements).
 
-Microsoft signs MSIX packages during Store publication, so this route does not
-need a generated development certificate. An unsigned package alone does not
+Microsoft signs MSIX packages during Store publication. An unsigned package alone does not
 prove Store readiness: identity association, certification and listing information
 still need to be completed. See [MSIX Store distribution](https://learn.microsoft.com/windows/apps/distribute-through-store/how-to-distribute-your-win32-app-through-microsoft-store).
 

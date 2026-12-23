@@ -19,6 +19,7 @@
  * License: MIT (see LICENSE)
  *
  * VBWR E */
+using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -64,17 +65,26 @@ public static class AtomicFile
 
 public sealed class NativeFiles
 {
-    private readonly Dictionary<string, string> _roots = new(StringComparer.Ordinal);
+    private const int MaximumDirectoryDepth = 16;
+    private readonly ConcurrentDictionary<string, string> _roots = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim _writes = new(1, 1);
     private readonly string _sessionFile;
-    public NativeSession? Session { get; private set; }
+    private Lazy<NativeSession?> _session;
+    /// <summary>Reads a remembered workspace only when an actual resume is requested.</summary>
+    public NativeSession? Session => _session.Value;
 
     private static readonly UTF8Encoding Utf8 = new(false, true);
-    /// <summary>Initializes session storage and restores only valid remembered local workspace metadata.</summary>
+    /// <summary>Initializes session storage without touching a previously opened document volume.</summary>
     public NativeFiles(string dataDirectory)
     {
         Directory.CreateDirectory(dataDirectory);
         _sessionFile = Path.Combine(dataDirectory, "session.json");
+        _session = new Lazy<NativeSession?>(ReadSession);
+    }
+
+    /// <summary>Restores valid local workspace metadata on first use.</summary>
+    private NativeSession? ReadSession()
+    {
         try
         {
             if (File.Exists(_sessionFile) && new FileInfo(_sessionFile).Length < 20000)
@@ -87,27 +97,22 @@ public sealed class NativeFiles
                         loaded.Entry.WorkspaceId == Id(loaded.Root) &&
                         WorkspacePath.Normalize(loaded.Entry.Path, true) == loaded.Entry.Path)
                     {
-                        Session = loaded;
+                        return loaded;
                     }
                 }
             }
         }
-        catch (Exception error)when (error is IOException or UnauthorizedAccessException or JsonException or WorkspaceException or ArgumentException or InvalidDataException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or WorkspaceException or ArgumentException or InvalidDataException)
         {
-            Session = null;
+            return null;
         }
+        return null;
     }
 
     /// <summary>Registers a local documentation root after rejecting unsupported paths and reparse points.</summary>
     public WorkspaceInfo Open(string root)
     {
-        root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
-        if (!Directory.Exists(root) || root.StartsWith("\\\\", StringComparison.Ordinal))
-        {
-            throw Error("invalid-folder", "Choose a local documentation folder.");
-        }
-
-        RejectLinks(root);
+        root = ValidateLocalFolder(root);
         var id = Id(root);
         _roots[id] = root;
         var name = Path.GetFileName(root);
@@ -121,6 +126,18 @@ public sealed class NativeFiles
             CanReopen: true,
             CanWriteSidecars: true,
             CanOpenParent: Directory.GetParent(root) != null));
+    }
+
+    /// <summary>Validates a local directory and its ancestors without registering it as a workspace grant.</summary>
+    public static string ValidateLocalFolder(string path)
+    {
+        var fullPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        if (!Directory.Exists(fullPath) || fullPath.StartsWith("\\\\", StringComparison.Ordinal))
+        {
+            throw Error("invalid-folder", "Choose a local documentation folder.");
+        }
+        RejectLinks(fullPath);
+        return fullPath;
     }
 
     /// <summary>Reopens the remembered local workspace or reports that it is unavailable.</summary>
@@ -138,11 +155,41 @@ public sealed class NativeFiles
         RejectLinks(root);
         return root;
     }
-    /// <summary>Enumerates bounded relevant files while excluding ignored directories and symbolic links.</summary>
-    public IReadOnlyList<WorkspaceEntry> Entries(string id)
+    /// <summary>Gets metadata for one readable Markdown page using the catalog's containment and depth rules before walking the folder.</summary>
+    public WorkspaceEntry? FindInitialDocument(string id, string? path)
+    {
+        if (string.IsNullOrEmpty(path) || !WorkspacePath.IsMarkdown(path) ||
+            path.Count(character => character == '/') > MaximumDirectoryDepth)
+        {
+            return null;
+        }
+
+        try
+        {
+            // The file may have moved or its folder may have become a link since the session was saved.
+            var file = new FileInfo(Resolve(id, path));
+            if (file.Exists && file.Length <= Limits.DocumentBytes)
+            {
+                return new WorkspaceEntry(path, file.Length, "document");
+            }
+        }
+        catch (Exception error) when (error is WorkspaceException or IOException or UnauthorizedAccessException)
+        {
+            // The normal bounded catalog can still offer other pages or report the provider's access error.
+        }
+        return null;
+    }
+
+    /// <summary>Enumerates bounded relevant files while excluding ignored directories and symbolic links; cancellation stops a superseded scan.</summary>
+    public IReadOnlyList<WorkspaceEntry> Entries(string id, CancellationToken cancellationToken = default) =>
+        Entries(id, out _, cancellationToken);
+
+    /// <summary>Enumerates the same catalog and reports names the workspace path policy excluded.</summary>
+    public IReadOnlyList<WorkspaceEntry> Entries(string id, out bool skippedNames, CancellationToken cancellationToken = default)
     {
         var root = Root(id);
         RejectLinks(root);
+        skippedNames = false;
         var entries = new List<WorkspaceEntry>();
         var queue = new Queue<(string Path, int Depth)>();
         queue.Enqueue((root, 0));
@@ -151,6 +198,7 @@ public sealed class NativeFiles
         var documents = 0;
         while (queue.TryDequeue(out var folder))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (++directories > 1024)
             {
                 throw Error("folder-too-large", "Choose a smaller documentation folder.");
@@ -158,6 +206,7 @@ public sealed class NativeFiles
 
             foreach (var entry in new DirectoryInfo(folder.Path).EnumerateFileSystemInfos())
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 if (++visited > 10000)
                 {
                     throw Error("folder-too-large", "Choose a smaller documentation folder.");
@@ -174,22 +223,30 @@ public sealed class NativeFiles
                     continue;
                 }
 
-                if (entry is DirectoryInfo)
+                var isDirectory = entry is DirectoryInfo;
+                if (!isDirectory && !Relevant(path))
                 {
-                    if (folder.Depth < 16)
+                    continue;
+                }
+                try
+                {
+                    ValidateWorkspacePath(path);
+                }
+                catch (Exception error) when (error is ArgumentException || error is WorkspaceException { Code: "invalid-path" or "outside-workspace" })
+                {
+                    skippedNames = true;
+                    continue;
+                }
+                if (isDirectory)
+                {
+                    if (folder.Depth < MaximumDirectoryDepth)
                     {
                         queue.Enqueue((entry.FullName, folder.Depth + 1));
                     }
-
                     continue;
                 }
 
-                if (!Relevant(path))
-                {
-                    continue;
-                }
-
-                _ = Resolve(id, path);
+                _ = ResolveValidated(id, path, allowMissingLeaf: false);
                 var kind = WorkspacePath.IsMarkdown(path) ? "document" : path == MapLayoutCodec.FileName ? "sidecar" : "asset";
                 if (kind == "document" && ++documents > Limits.Documents || entries.Count >= Limits.Entries)
                 {
@@ -273,7 +330,7 @@ public sealed class NativeFiles
         {
             if (!enabled)
             {
-                Session = null;
+                _session = new Lazy<NativeSession?>((NativeSession?)null);
                 if (File.Exists(_sessionFile))
                 {
                     File.Delete(_sessionFile);
@@ -288,8 +345,9 @@ public sealed class NativeFiles
             }
 
             _ = Resolve(entry.WorkspaceId, entry.Path);
-            Session = new(root, entry);
-            await AtomicFile.WriteTextAsync(_sessionFile, Wire.Encode(Session), token);
+            var session = new NativeSession(root, entry);
+            await AtomicFile.WriteTextAsync(_sessionFile, Wire.Encode(session), token);
+            _session = new Lazy<NativeSession?>(session);
         }
         finally
         {
@@ -299,6 +357,13 @@ public sealed class NativeFiles
 
     /// <summary>Resolves a canonical workspace path while enforcing root containment and Windows filename and reparse-point rules.</summary>
     public string Resolve(string id, string path, bool allowMissingLeaf = false)
+    {
+        ValidateWorkspacePath(path);
+        return ResolveValidated(id, path, allowMissingLeaf);
+    }
+
+    /// <summary>Rejects names that cannot be represented by an exact canonical workspace path on Windows.</summary>
+    private static void ValidateWorkspacePath(string path)
     {
         if (WorkspacePath.Normalize(path, true) != path || WorkspacePath.IsIgnored(path))
         {
@@ -315,7 +380,11 @@ public sealed class NativeFiles
                 throw Error("invalid-path", "This filename is unsafe on Windows.");
             }
         }
+    }
 
+    /// <summary>Checks root containment and filesystem links after validating the logical name.</summary>
+    private string ResolveValidated(string id, string path, bool allowMissingLeaf)
+    {
         var root = Root(id);
         var fullPath = Path.GetFullPath(Path.Combine(root, path.Replace('/', Path.DirectorySeparatorChar)));
         var rootPrefix = Path.EndsInDirectorySeparator(root) ? root : root + Path.DirectorySeparatorChar;

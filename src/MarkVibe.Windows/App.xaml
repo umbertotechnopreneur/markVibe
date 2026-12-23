@@ -9,6 +9,8 @@
 
   Modified with AI: OpenAI Codex; attribution header added; 2026-10-11
   Human guidance: Umberto Giacobbi; repository readability rules and MIT licensing
+  Modified with AI: OpenAI Codex; theme-aware surfaces for the Focus rendering; 2026-12-03
+  Modified with AI: OpenAI Codex; visible Mica chrome and layered Acrylic recipes; 2026-12-04
   Evidence: AI-DEVELOPMENT-DISCLOSURE.md; .github/tasks/archive.md
 
   Copyright (c) 2026 Umberto Giacobbi
@@ -19,5 +21,14 @@ VBWR E -->
 <Application x:Class="MarkVibe.Windows.App"
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
- <Application.Resources />
+ <Application.Resources>
+  <ResourceDictionary>
+   <ResourceDictionary.MergedDictionaries>
+    <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
+    <ResourceDictionary Source="ms-appx:///Resources/Palette.xaml" />
+    <ResourceDictionary Source="ms-appx:///Resources/Typography.xaml" />
+    <ResourceDictionary Source="ms-appx:///Resources/Controls.xaml" />
+   </ResourceDictionary.MergedDictionaries>
+  </ResourceDictionary>
+ </Application.Resources>
 </Application>
