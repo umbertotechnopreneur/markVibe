@@ -71,6 +71,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Require the official Certum signing certificate
+        run: |
+          try {
+              $null = & ./scripts/Get-MarkVibeOfficialCertificate.ps1
+          }
+          catch {
+              throw "The Windows runner cannot use the owner's official Certum signing certificate and private key. Configure an authorized signing runner before packaging. $($_.Exception.Message)"
+          }
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '26'
@@ -94,7 +102,7 @@ jobs:
           }
           $restore = @{}
           if ($env:MARKVIBE_INSTALL_DEPENDENCIES -eq 'true') { $restore.RestoreDependencies = $true }
-          ./scripts/package-windows.ps1 -Configuration $env:MARKVIBE_CONFIGURATION -Architectures $architectures -Version $env:MARKVIBE_VERSION -Unsigned @restore
+          ./scripts/package-windows.ps1 -Configuration $env:MARKVIBE_CONFIGURATION -Architectures $architectures -Version $env:MARKVIBE_VERSION @restore
       - name: Upload distribution files
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

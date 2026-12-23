@@ -167,9 +167,12 @@ minimum in the MSIX manifest.
 
 ## GitHub and Microsoft Store
 
-The manual `package-windows.yml` workflow currently passes `-Unsigned`, which
-the packaging script rejects. The workflow cannot produce packages until an
-authorized signing procedure is configured for its Windows runner.
+The manual `package-windows.yml` workflow requires the official Certum
+certificate and private key in the Windows runner account. It stops before
+dependency setup if the certificate cannot be selected. The configured
+GitHub-hosted runner is ephemeral; a signing-capable runner and its credential
+access need separate authorization and configuration before this workflow can
+produce signed packages.
 It contains no test or automatic-release step. Branch/worktree creation and publishing
 remain separate, explicitly authorized operations.
 
