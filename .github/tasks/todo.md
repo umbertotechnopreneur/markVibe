@@ -1,7 +1,7 @@
 # Active work
 
 Keep only current, actionable tasks. Remove completed items; do not append history.
-The latest delivery is summarized in [archive.md](archive.md).
+The latest delivery is summarized in [done.md](done.md).
 
 - [ ] Owner acceptance of the current desktop app: reader and source commands,
   SVG presentation, map interaction and persistence, workspace refresh, startup

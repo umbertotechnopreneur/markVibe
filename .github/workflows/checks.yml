@@ -9,23 +9,29 @@ on:
   workflow_dispatch:
     inputs:
       profile:
-        description: Verification profile
+        description: Verification profile and target (Rapida is Windows)
         type: choice
-        options: [Rapida, InterfacciaWindows, Completa]
+        options: [Rapida, RapidaLinux, RapidaTutte, InterfacciaWindows, Completa]
         default: Rapida
         required: true
 permissions:
   contents: read
+concurrency:
+  group: checks-${{ github.ref }}-${{ inputs.profile }}
+  cancel-in-progress: false
 jobs:
   quick:
-    if: inputs.profile == 'Rapida'
+    if: startsWith(inputs.profile, 'Rapida')
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, ubuntu-24.04]
+        os: ${{ fromJSON(inputs.profile == 'RapidaTutte' && '["windows-2025","ubuntu-24.04"]' || inputs.profile == 'RapidaLinux' && '["ubuntu-24.04"]' || '["windows-2025"]') }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: '24'
@@ -36,16 +42,19 @@ jobs:
         shell: pwsh
         run: ./scripts/check.ps1 -Profile Rapida
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: always()
         with:
-          name: checks-${{ matrix.os }}
+          name: vibe--checks--${{ matrix.os == 'windows-2025' && 'windows' || 'linux' }}--rapida--${{ github.sha }}
           path: artifacts/checks/
-          retention-days: 90
+          if-no-files-found: error
+          retention-days: 14
   interface:
-    if: inputs.profile != 'Rapida'
+    if: inputs.profile == 'InterfacciaWindows' || inputs.profile == 'Completa'
     runs-on: windows-2025
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: '24'
@@ -58,16 +67,17 @@ jobs:
           MARKVIBE_CHECK_PROFILE: ${{ inputs.profile }}
         run: ./scripts/check.ps1 -Profile $env:MARKVIBE_CHECK_PROFILE
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: always()
         with:
-          name: checks-windows-interface
+          name: vibe--checks--windows--${{ (inputs.profile == 'Completa' && 'completa' || 'interfacciawindows') }}--${{ github.sha }}
           path: artifacts/checks/
-          retention-days: 90
+          if-no-files-found: error
+          retention-days: 14
 
   retain-artifacts:
     needs: [quick, interface]
-    if: ${{ always() && (needs.quick.result == 'success' || needs.interface.result == 'success') }}
+    if: ${{ !cancelled() && (needs.quick.result == 'success' || needs.interface.result == 'success') }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
       actions: write
       contents: read
@@ -76,9 +86,18 @@ jobs:
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Retain the newest successful artifacts for this workflow
+        with:
+          persist-credentials: false
+      - name: Retain the latest successful reports from this profile
         env:
           GH_TOKEN: ${{ github.token }}
-          RETENTION_APPLY: 'true'
-          RETENTION_SOURCE_RUN: ${{ github.run_id }}
-        run: python3 .github/retain_artifacts.py
+          CHECK_PROFILE: ${{ inputs.profile }}
+        run: |
+          case "$CHECK_PROFILE" in
+            Rapida) expected="vibe--checks--windows--rapida--$GITHUB_SHA" ;;
+            RapidaLinux) expected="vibe--checks--linux--rapida--$GITHUB_SHA" ;;
+            RapidaTutte) expected="vibe--checks--windows--rapida--$GITHUB_SHA vibe--checks--linux--rapida--$GITHUB_SHA" ;;
+            InterfacciaWindows|Completa) expected="vibe--checks--windows--${CHECK_PROFILE,,}--$GITHUB_SHA" ;;
+            *) exit 1 ;;
+          esac
+          EXPECTED_ARTIFACT_NAMES="$expected" python3 .github/scripts/retain_artifacts.py

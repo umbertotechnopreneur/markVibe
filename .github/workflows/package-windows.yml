@@ -9,7 +9,7 @@
 #
 # Modified with AI: OpenAI Codex; explicit CI architecture selection; 2026-10-16
 # Human guidance: Umberto Giacobbi; local x64 Debug default and explicit wider packaging
-# Evidence: AI-DEVELOPMENT-DISCLOSURE.md; .github/tasks/archive.md
+# Evidence: AI-DEVELOPMENT-DISCLOSURE.md; .github/tasks/done.md
 #
 # Copyright (c) 2026 Umberto Giacobbi
 # License: MIT (see LICENSE)
@@ -24,7 +24,13 @@ on:
         description: Build configuration
         type: choice
         options: [Release, Debug]
-        default: Release
+        default: Debug
+        required: true
+      architecture:
+        description: Windows architecture (all builds x64 and ARM64)
+        type: choice
+        options: [x64, arm64, all]
+        default: x64
         required: true
       version:
         description: Four-part version greater than packaging/windows/version.json
@@ -33,31 +39,56 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: windows-packages
+  group: windows-packages-${{ github.ref }}-${{ inputs.configuration }}-${{ inputs.architecture }}
   cancel-in-progress: false
 jobs:
   package:
     runs-on: windows-2025
+    timeout-minutes: 50
+    outputs:
+      artifact: ${{ steps.target.outputs.artifact }}
     defaults:
       run:
         shell: pwsh
     steps:
+      - name: Select package target and artifact name
+        id: target
+        env:
+          MARKVIBE_CONFIGURATION: ${{ inputs.configuration }}
+          MARKVIBE_ARCHITECTURE: ${{ inputs.architecture }}
+          MARKVIBE_VERSION: ${{ inputs.version }}
+        run: |
+          if ($env:MARKVIBE_VERSION -cnotmatch '^\d+\.\d+\.\d+\.\d+$') {
+              throw 'Enter a four-part package version.'
+          }
+          $channel = 'package-' + $env:MARKVIBE_CONFIGURATION.ToLowerInvariant()
+          $target = 'windows-' + $env:MARKVIBE_ARCHITECTURE
+          "artifact=vibe--$channel--$target--distribution--$env:GITHUB_SHA" >> $env:GITHUB_OUTPUT
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24'
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
           global-json-file: global.json
-      - name: Package x64 and ARM64; no tests or installation
+      - name: Package the selected Windows architecture
         env:
           MARKVIBE_CONFIGURATION: ${{ inputs.configuration }}
           MARKVIBE_VERSION: ${{ inputs.version }}
-        run: ./scripts/package-windows.ps1 -Configuration $env:MARKVIBE_CONFIGURATION -Architectures x64,arm64 -Version $env:MARKVIBE_VERSION
+          MARKVIBE_ARCHITECTURE: ${{ inputs.architecture }}
+        run: |
+          $architectures = if ($env:MARKVIBE_ARCHITECTURE -eq 'all') {
+              @('x64', 'arm64')
+          } else {
+              @($env:MARKVIBE_ARCHITECTURE)
+          }
+          ./scripts/package-windows.ps1 -Configuration $env:MARKVIBE_CONFIGURATION -Architectures $architectures -Version $env:MARKVIBE_VERSION
       - name: Upload distribution files
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: MarkVibe-${{ inputs.version }}-${{ inputs.configuration }}-Windows
+          name: ${{ steps.target.outputs.artifact }}
           path: artifacts/*
           if-no-files-found: error
           compression-level: 0
@@ -66,6 +97,7 @@ jobs:
   retain-artifacts:
     needs: package
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
       actions: write
       contents: read
@@ -74,9 +106,10 @@ jobs:
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Retain the newest successful artifacts for this workflow
+        with:
+          persist-credentials: false
+      - name: Retain the latest successful package for this target
         env:
           GH_TOKEN: ${{ github.token }}
-          RETENTION_APPLY: 'true'
-          RETENTION_SOURCE_RUN: ${{ github.run_id }}
-        run: python3 .github/retain_artifacts.py
+          EXPECTED_ARTIFACT_NAMES: ${{ needs.package.outputs.artifact }}
+        run: python3 .github/scripts/retain_artifacts.py
