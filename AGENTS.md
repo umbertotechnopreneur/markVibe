@@ -1,5 +1,19 @@
 # Repository Guidelines
 
+<!-- vibe-workspace:common:start -->
+## Shared engineering rules
+
+- Use English for source, documentation and Git history. Reply in the owner's preferred language. Keep changes focused and preserve unrelated work.
+- Keep `main` and `dev` as the permanent branches. Use a temporary branch for changes to `dev` and squash it after review. Promote `dev` to `main` through a pull request that preserves ancestry. Remove temporary branches after verifying integration. Preserve work already on either permanent branch.
+- Require a pull request for `main` where GitHub supports it. Use zero required reviewer approvals and retain the owner's administrator bypass. Protect `main` and `dev` from force pushes and deletion. Respect required checks and unresolved conversations. Obtain explicit owner authorization for Git delivery.
+- Start or rerun remote CI/CD only when the owner explicitly requests that run. Use `workflow_dispatch` as the only entry event. Reusable workflows may run as part of an explicitly dispatched workflow. Pushes, pull requests, tags, releases, schedules, and ordinary project scripts must never launch CI/CD.
+- Use the smallest requested build scope. Select the project, platform, architecture, and configuration where applicable. Use Debug for local development by default. All-target builds, release publication, and Store packaging require an explicit request.
+- Run builds and tests only with explicit owner authorization, and report what was actually verified. Safe local policy and syntax inspection may verify configuration changes without building or running workflows.
+- Keep artifact retention scoped to the relevant channel and target. Preserve the previous successful set until the replacement is complete. Keep package provenance and checksums where applicable. Published release assets require separate authorization to remove.
+- Keep private business notes, credentials, machine paths, logs and generated output out of Git. Keep temporary output in the project's ignored artifacts directory and remove task-owned intermediates when done.
+- Keep open work in `.github/tasks/todo.md`, reusable lessons in `lessons.md`, durable technical decisions in `memory.md`, and the latest completed activity in `done.md`. Keep records concise and link to their source instead of duplicating it.
+<!-- vibe-workspace:common:end -->
+
 ## Project Structure & Module Organization
 
 - `src/MarkVibe.Core/`: Markdown model, navigation, catalog and ink state.
@@ -17,12 +31,13 @@ C# owns state and parsing. Never edit generated `wwwroot/js/`, `bin/` or `obj/`.
 
 Use the latest installed stable .NET 10 SDK (minimum **10.0.402**), Node **>=22.12** and execution authorization:
 
-On this machine, a build request means the existing **MSIX** delivery,
-**Release, x64 only**, followed by launching the newly installed desktop app. A request
+A requested local desktop MSIX delivery uses **Release, x64 only**, followed by
+launching the newly installed desktop app. This delivery profile is separate
+from remote Windows packaging, which defaults to a Debug x64 archive. A request
 for a real MSI also includes the Windows Installer artifact; do not call MSIX an
 MSI or silently replace an installed distribution with a second installer type. The owner
 confirmed x64 rather than 32-bit x86 and retired the installed Debug version.
-Do not create or install Debug, ARM64 or x86 deliveries unless explicitly requested.
+Do not install Debug or deliver ARM64 or x86 packages unless explicitly requested.
 For local Release x64 delivery, the owner has explicitly authorized closing
 all MarkVibe instances, discarding unsaved in-app work, trusting the generated
 MarkVibe development certificate in `LocalMachine/TrustedPeople`, and installing
@@ -140,21 +155,15 @@ CI/PR ledgers or cumulative contribution logs.
 
 Use focused imperative subjects. Describe the problem, result and actual validation; link issues and UI screenshots when available. Update dependency locks. Record when tests were not requested.
 
-Documentation-only changes need no PR, build, tests or workflow dispatch. When the
-owner requests Git delivery, commit only the authorized documentation on the
-current branch with `[skip ci]` and push. Editing alone does not authorize delivery.
-Preserve unrelated changes and unpublished commits. If branch protection blocks
-the push, report the restriction without creating a PR or starting CI.
-
-Deliver code changes through pull requests into the protected default branch.
+Documentation and code use the shared branch and pull request rules above.
 No independent reviewer or formal approval is required. The owner/admin can
 merge their own pull request when authorized and other branch rules are met.
 GitHub's formal self-review restriction is distinct from permission to merge;
 record owner authorization rather than claiming an approval GitHub rejected.
-Do not approve or merge pending work until the owner explicitly authorizes it.
-Do not push directly to it or rewrite published history as routine maintenance.
-Prefer a single reviewable change per PR and squash merging when the repository permits it.
+Keep each pull request reviewable and scoped to its authorized change.
 
 ## Agent Workflow
 
-Ask permission before **each branch or worktree creation**. Keep only current actionable work in `.github/tasks/todo.md` and the latest delivery summary in `archive.md`. Replace the previous summary and remove completed tasks; do not maintain a history or lessons ledger. Respect read limits, preserve unrelated changes and require publication/SDK authorization. Reuse consent within its scope; keep secrets and private documents out of Git and artifacts.
+Reuse owner authorization within its scope before creating branches or worktrees.
+Follow the shared task file rules above. Keep product-specific lessons actionable
+and require separate publication or SDK installation authorization.
