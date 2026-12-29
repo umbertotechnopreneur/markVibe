@@ -160,7 +160,7 @@ $channel = $Configuration.ToLowerInvariant()
 $namePrefix = "MarkVibe-$Version-$channel"
 $buildId = $namePrefix + '-' + [Guid]::NewGuid().ToString('N').Substring(0, 8)
 $artifactsRoot = Join-Path $artifactsDirectory $buildId
-$workRoot = Join-Path $artifactsDirectory ".work/$buildId"
+$workRoot = Join-Path $artifactsDirectory "tmp/$buildId"
 function Remove-MarkVibeGeneratedDirectory([string]$Directory) {
     $root = Get-Item -LiteralPath $artifactsDirectory -Force
     $target = Get-Item -LiteralPath $Directory -Force
